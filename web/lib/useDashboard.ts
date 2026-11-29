@@ -1,0 +1,137 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { connectEngine, get } from "./api";
+import { AggTrade, connectBinance, Kline } from "./binance";
+import { ASSETS, NAME, SYMBOL } from "./config";
+import { notify } from "./alerts";
+import { price } from "./format";
+import type { Activity, ChartData, Order, Overview, Performance, Position, SignalEvent, Tick } from "./types";
+
+const ASSET_OF: Record<string, string> = Object.fromEntries(Object.entries(SYMBOL).map(([a, s]) => [s, a]));
+const MAX_ACTIVITY = 400;
+
+export function useDashboard() {
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [signals, setSignals] = useState<SignalEvent[]>([]);
+  const [positions, setPositions] = useState<Position[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [performance, setPerformance] = useState<Performance | null>(null);
+  const [charts, setCharts] = useState<Record<string, ChartData>>({});
+  const [activity, setActivity] = useState<Activity[]>([]);
+  const [ticks, setTicks] = useState<Record<string, Tick>>({});
+  const [engineUp, setEngineUp] = useState(false);
+  const [feed, setFeed] = useState<"live" | "connecting" | "down">("connecting");
+  const [stats, setStats] = useState({ tps: 0, latency: 0 });
+  const [lastKline, setLastKline] = useState<Kline | null>(null);
+
+  const tickBuf = useRef<Record<string, Tick>>({});
+  const latencies = useRef<number[]>([]);
+  const tradeCount = useRef(0);
+  const lastWatch = useRef<Record<string, number>>({});
+  const chartsRef = useRef(charts);
+  const positionsRef = useRef(positions);
+  chartsRef.current = charts;
+  positionsRef.current = positions;
+
+  const pushActivity = useCallback((items: Activity[]) => {
+    setActivity((prev) => [...prev, ...items].slice(-MAX_ACTIVITY));
+  }, []);
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [ov, sg, ps, pf] = await Promise.all([
+        get<Overview>("/api/overview"), get<SignalEvent[]>("/api/signals?limit=40"),
+        get<{ positions: Position[]; orders: Order[] }>("/api/positions"), get<Performance>("/api/performance"),
+      ]);
+      setOverview(ov); setSignals(sg); setPositions(ps.positions); setOrders(ps.orders);
+      if (pf && pf.equity) setPerformance(pf);
+      const cs = await Promise.all(ASSETS.map((a) => get<ChartData>(`/api/chart/${a}`).catch(() => null)));
+      setCharts(Object.fromEntries(cs.filter(Boolean).map((c) => [c!.asset, c!])));
+    } catch { /* engine offline: live market data still works */ }
+  }, []);
+
+  // backend: REST snapshot + WebSocket for activity, signals and cycle summaries
+  useEffect(() => {
+    loadAll();
+    return connectEngine((m) => {
+      if (m.type === "hello") {
+        setActivity((m.activity as Activity[]).map((a) => ({ ...a, origin: "engine" as const })));
+        if (m.overview?.markets) setOverview(m.overview);
+      } else if (m.type === "activity") {
+        pushActivity([{ ...m.event, origin: "engine" }]);
+      } else if (m.type === "signal") {
+        const ev = m.event as SignalEvent;
+        setSignals((s) => [ev, ...s].slice(0, 60));
+        notify(ev.title, ev.body);
+      } else if (m.type === "cycle") {
+        setOverview(m.overview);
+        loadAll();
+      }
+    }, setEngineUp);
+  }, [loadAll, pushActivity]);
+
+  // Binance: live trades (ms latency) and the forming 4h candle
+  useEffect(() => {
+    const onTrade = (t: AggTrade) => {
+      const asset = ASSET_OF[t.symbol];
+      if (!asset) return;
+      const now = Date.now();
+      const latency = Math.max(0, now - t.eventTime);
+      latencies.current.push(latency);
+      if (latencies.current.length > 200) latencies.current.shift();
+      tradeCount.current += 1;
+      const prev = tickBuf.current[asset]?.price ?? t.price;
+      tickBuf.current[asset] = { price: t.price, prev, ts: t.tradeTime, latency };
+      // "what the machine is watching": distance to breakout triggers and stops, every 2.5 s per asset
+      if (now - (lastWatch.current[asset] || 0) > 2500) {
+        lastWatch.current[asset] = now;
+        const msg = watchMessage(asset, t.price, chartsRef.current[asset], positionsRef.current);
+        if (msg) pushActivity([{ id: `w${now}${asset}`, ts: now, stage: "watch.live", message: msg, asset,
+          duration_ms: latency, level: "info", origin: "live" }]);
+      }
+    };
+    const dispose = connectBinance(ASSETS.map((a) => SYMBOL[a]), onTrade, (k) => setLastKline(k), setFeed);
+    let raf = 0;
+    const flush = () => { setTicks({ ...tickBuf.current }); raf = requestAnimationFrame(flush); };
+    raf = requestAnimationFrame(flush);
+    const iv = setInterval(() => {
+      const l = [...latencies.current].sort((a, b) => a - b);
+      setStats({ tps: tradeCount.current, latency: l.length ? l[Math.floor(l.length / 2)] : 0 });
+      tradeCount.current = 0;
+    }, 1000);
+    return () => { dispose(); cancelAnimationFrame(raf); clearInterval(iv); };
+  }, [pushActivity]);
+
+  const livePositions = useMemo(() => positions.map((p) => {
+    const t = ticks[p.asset];
+    if (!t) return p;
+    const dir = p.side === "LONG" ? 1 : -1;
+    const pnl = dir * p.qty * (t.price - p.entry);
+    const risk0 = Math.abs(p.entry - p.stop) * p.qty || 1;
+    return { ...p, mark: t.price, pnl, r: pnl / risk0 };
+  }), [positions, ticks]);
+
+  return { overview, signals, positions: livePositions, orders, performance, charts, activity, ticks, engineUp,
+    feed, stats, lastKline, reload: loadAll };
+}
+
+function watchMessage(asset: string, px: number, c: ChartData | undefined, positions: Position[]): string | null {
+  if (!c) return `${NAME[asset]} ${price(px, asset)} · waiting for engine levels`;
+  const ema = c.levels.ema200;
+  const up = ema != null && px > ema;
+  const parts = [`${NAME[asset]} ${price(px, asset)}`, up ? "uptrend (above EMA200)" : "downtrend (below EMA200)"];
+  const levels = Object.entries(up ? c.levels.upper : c.levels.lower).filter(([, v]) => v != null) as [string, number][];
+  if (levels.length) {
+    const [n, lvl] = levels.reduce((best, cur) => (Math.abs(cur[1] - px) < Math.abs(best[1] - px) ? cur : best));
+    const dist = (100 * (lvl - px)) / px;
+    const crossed = up ? px > lvl : px < lvl;
+    parts.push(crossed ? `beyond ${n}-bar ${up ? "breakout" : "breakdown"} ${price(lvl, asset)} — signal fires on 4h close`
+      : `${Math.abs(dist).toFixed(2)}% from ${n}-bar ${up ? "breakout" : "breakdown"} ${price(lvl, asset)}`);
+  }
+  const mine = positions.filter((p) => p.asset === asset);
+  if (mine.length) {
+    const nearest = mine.reduce((a, b) => (Math.abs(b.stop - px) < Math.abs(a.stop - px) ? b : a));
+    parts.push(`${mine.length} open, nearest stop ${(Math.abs(nearest.stop - px) / px * 100).toFixed(2)}% away`);
+  }
+  return parts.join(" · ");
+}
