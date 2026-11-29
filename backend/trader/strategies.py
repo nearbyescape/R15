@@ -68,6 +68,12 @@ def trend_breakout(df: pd.DataFrame, p: dict) -> pd.DataFrame:
     entry[(c > hi) & (c > trend) & ok] = 1
     entry[(c < lo) & (c < trend) & ok] = -1
     never = pd.Series(False, index=df.index)
+    if p.get("midline_stop"):
+        # Zarattini et al. (2025): stop ratchets towards the n-bar Donchian midline, never loosens
+        mid = (hi + lo) / 2
+        out = _frame(df, entry, never, never, stop=(c - mid).abs())
+        out["stop_level"] = mid
+        return out
     return _frame(df, entry, never, never, stop=p["atr_stop"] * a, trail=p["atr_stop"] * a)
 
 

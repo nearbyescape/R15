@@ -72,14 +72,14 @@ def _features(df: pd.DataFrame, btc: pd.DataFrame, asset: str, params: dict) -> 
     return f
 
 
-def candidates(era: str) -> pd.DataFrame:
+def candidates(era: str, sleeves=None) -> pd.DataFrame:
     """Every entry signal of every sleeve, with features at the signal bar and, where the signal
     became a trade in a stand-alone run, its outcome (label = net R > 0)."""
     fr = frames(era)
     rows = []
     for a, df in fr.items():
         costs = bt.Costs(slippage_bps=INSTRUMENTS[a].slippage_bps)
-        for params, _ in SLEEVES:
+        for params, _ in (sleeves or SLEEVES):
             sig = TREND.signals(df, params)
             feats = _features(df, fr["BTC"], a, params)
             res = bt.run(df, sig, costs)

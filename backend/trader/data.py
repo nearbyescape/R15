@@ -211,3 +211,37 @@ def download_funding(symbol: str) -> pd.Series:
 def load_funding(instrument: str) -> pd.Series:
     sym = INSTRUMENTS[instrument].binance_symbol
     return pd.read_parquet(DATA_DIR / "binance" / f"{sym}-funding.parquet")["funding"]
+
+
+def download_implied_vol() -> pd.DataFrame:
+    """Daily implied-volatility indices: Deribit DVOL (BTC, ETH) and CBOE GVZ (gold, via Yahoo)."""
+    out = {}
+    for cur in ("BTC", "ETH"):
+        rows, end = [], int(datetime.now(timezone.utc).timestamp() * 1000)
+        start = int(datetime(2021, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
+        while end > start:
+            r = _session.get("https://www.deribit.com/api/v2/public/get_volatility_index_data",
+                             params={"currency": cur, "start_timestamp": start, "end_timestamp": end,
+                                     "resolution": "1D"}, timeout=60)
+            r.raise_for_status()
+            data = r.json()["result"]["data"]
+            if not data:
+                break
+            rows += data
+            first = min(d[0] for d in data)
+            if first <= start or len(data) < 2:
+                break
+            end = first - 1
+        s = pd.Series({pd.Timestamp(d[0], unit="ms", tz="UTC"): d[4] for d in rows}).sort_index()
+        out[cur] = s[~s.index.duplicated()]
+    gvz = download_yahoo("^GVZ", "1d")            # CBOE gold volatility index (same series as FRED GVZCLS)
+    out["GOLD"] = gvz["close"]
+    df = pd.DataFrame(out)
+    path = DATA_DIR / "implied_vol.parquet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(path)
+    return df
+
+
+def load_implied_vol() -> pd.DataFrame:
+    return pd.read_parquet(DATA_DIR / "implied_vol.parquet")

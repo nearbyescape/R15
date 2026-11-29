@@ -51,6 +51,10 @@ class Spec:
     cost_mult: float = 1.0              # stress test: multiply fees and slippage
     asset_weights: dict = field(default_factory=dict)  # optional per-asset size multiplier
     size_maps: dict | None = None       # {(asset, n_entry): Series of size multipliers by bar}
+    group_sleeves: dict = field(default_factory=dict)  # {group: sleeves} overrides per asset group
+    short_mult: float = 1.0             # size multiplier for short entries
+    blackout: object = None             # callable(index) -> bool mask of bars whose signals are skipped
+    asset_size: dict = field(default_factory=dict)     # {asset: Series multiplier by bar}
 
     def weight(self, asset: str) -> float:
         n_crypto = sum(INSTRUMENTS[a].group == "crypto" for a in self.assets)
@@ -87,6 +91,15 @@ def _signals(spec: Spec, asset: str, params: dict, df: pd.DataFrame) -> pd.DataF
     if spec.size_maps is not None:
         m = spec.size_maps.get((asset, params["n_entry"]))
         sig["size"] = 1.0 if m is None else m.reindex(sig.index).fillna(1.0).to_numpy()
+    if spec.short_mult != 1.0 or spec.asset_size.get(asset) is not None:
+        size = sig["size"].to_numpy(float) if "size" in sig else np.ones(len(sig))
+        size = np.where(sig["entry"].to_numpy() == -1, size * spec.short_mult, size)
+        m = spec.asset_size.get(asset)
+        if m is not None:
+            size = size * m.reindex(sig.index, method="ffill").fillna(1.0).to_numpy()
+        sig["size"] = size
+    if spec.blackout is not None:
+        sig.loc[spec.blackout(sig.index), "entry"] = 0
     if spec.delay_bars:
         sig = sig.shift(spec.delay_bars)
         sig["entry"] = sig["entry"].fillna(0).astype(int)
@@ -105,7 +118,7 @@ def run(spec: Spec, start=None, end=None) -> bt.Result | None:
         costs = bt.Costs(fee=bt.Costs().fee * spec.cost_mult,
                          slippage_bps=inst.slippage_bps * spec.cost_mult)
         fund = _funding(a) if spec.real_funding and a in CRYPTO_WITH_FUNDING else None
-        for params, w in spec.sleeves:
+        for params, w in spec.group_sleeves.get(inst.group, spec.sleeves):
             sig = _signals(spec, a, params, full).loc[df.index]
             books.append(bt.Book(df, sig, costs, weight=w * spec.weight(a), group=inst.group,
                                  label=f"{a}:{params['n_entry']}", funding=fund))

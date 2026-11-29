@@ -117,6 +117,8 @@ class Book:
             sig[k].to_numpy(float) for k in ("stop_dist", "trail_dist", "target_dist"))
         # Optional per-signal size multiplier (e.g. from a meta-labeling model); 0 = skip the trade.
         self.size = sig["size"].to_numpy(float) if "size" in sig else None
+        # Optional absolute stop level that the stop ratchets towards (e.g. Donchian midline).
+        self.stop_lvl = sig["stop_level"].to_numpy(float) if "stop_level" in sig else None
         self.t = df.index
         self.costs, self.weight, self.max_bars = costs, weight, max_bars
         self.label, self.group = label, group
@@ -196,6 +198,9 @@ class Book:
             return
         self.pos, self.qty, self.px, self.held, self.i_entry = side, q, fill, 0, i
         self.stop = fill - side * sd
+        if self.stop_lvl is not None and np.isfinite(self.stop_lvl[i - 1]) \
+                and side * (fill - self.stop_lvl[i - 1]) > 0:
+            self.stop = self.stop_lvl[i - 1]
         td = self.tgt_d[i - 1]
         self.tgt = fill + side * td if np.isfinite(td) else np.nan
         self.best = fill
@@ -221,14 +226,19 @@ class Book:
         if self.pos:
             self.held += 1
             td = self.trail_d[i]
+            lvl = self.stop_lvl[i] if self.stop_lvl is not None else np.nan
             if self.pos == 1:
                 self.best = max(self.best, h)
                 if np.isfinite(td):
                     self.stop = max(self.stop, self.best - td)
+                if np.isfinite(lvl):
+                    self.stop = max(self.stop, lvl)
             else:
                 self.best = min(self.best, l)
                 if np.isfinite(td):
                     self.stop = min(self.stop, self.best + td)
+                if np.isfinite(lvl):
+                    self.stop = min(self.stop, lvl)
             if self.fund_rate is not None and not np.isnan(self.fund_rate[i]):
                 f = self.pos * self.qty * c * self.fund_rate[i]
             else:

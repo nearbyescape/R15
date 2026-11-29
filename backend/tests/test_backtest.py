@@ -212,3 +212,12 @@ def test_size_multiplier_scales_and_skips():
     half = bt.run_portfolio([bt.Book(df, sig.assign(size=0.5), NO_COST)]).trades
     assert half.qty.iloc[0] == pytest.approx(10_000 * 0.01 / 5 * 0.5)
     assert bt.run_portfolio([bt.Book(df, sig.assign(size=0.0), NO_COST)]).trades.empty
+
+
+def test_stop_level_ratchets_and_never_loosens():
+    df = bars([(100, 100, 100, 100), (100, 101, 99, 100), (100, 110, 100, 109),
+               (109, 109, 103, 104), (104, 104, 104, 104)])
+    sig = signals(df, [1, 0, 0, 0, 0], stop=5.0)
+    sig["stop_level"] = [95.0, 95.0, 104.5, 90.0, 90.0]   # midline jumps up, then (wrongly) drops
+    tr = bt.run_portfolio([bt.Book(df, sig, NO_COST)]).trades.iloc[0]
+    assert tr.reason == "stop" and tr.exit == pytest.approx(104.5)   # ratcheted level held

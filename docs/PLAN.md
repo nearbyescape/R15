@@ -204,3 +204,34 @@ Engine-based risk dial with ML sizing (portfolio risk caps limit how far returns
 | 10% | 17.4% / -13.0% | 14.5% / -8.5% |
 | 15% | 20.7% / -13.7% | 19.5% / -9.6% |
 | 20% | 23.2% / -14.0% | 22.5% / -11.4% |
+
+## Deep research round 2 (2024-2026 discoveries) + refinements (see `reports/Recent strategy discoveries 2024 2026.md`, `reports/refine-*.md`)
+**Research verdict:** almost nothing published in 2024-2026 for these assets has clean out-of-sample, after-cost
+evidence.
+- **LLM agents:** lost to buy-and-hold after costs in 44 of 55 comparisons.
+- **Time-series foundation models:** beat a no-change forecast in 0 of 160 tests.
+- **ETF flows:** follow price rather than lead it.
+- **On-chain indicators:** missed the Oct 2025 top.
+
+The actionable items were refinements to the existing system, tested under a pre-registered rule (Sharpe +0.05 in
+2 of 3 periods, never -0.05):
+
+| Variant | Verdict |
+|---|---|
+| **Donchian-midline ratchet stop** (Zarattini et al. 2025) | **Kept** (2017-19 Sharpe 1.78 -> 2.07, 2020-23 1.21 -> 1.32, 2024-26 0.99 -> 0.96) |
+| **Implied-volatility sizing** (DVOL / GVZ; size x median IV / current IV, 0.5-2x) | **Kept** (Apr 2021-23 1.17 -> 1.27, 2024-26 0.99 -> 1.08); average multiplier about 1.02-1.10 |
+| Midline stop on slow sleeves only, metals without 20-bar sleeve, shorts at 0.5x, payroll-bar blackout | Rejected |
+| ML meta-labeling on top of the new stop | **Removed**: AUC below 0.5 in 2 of 5 years, gain in only one period. It runs in shadow mode during paper trading |
+
+**Final system:** 4h trend ensemble on BTC/ETH/Gold/Silver perps + midline ratchet stop + implied-vol sizing +
+10% portfolio vol target + risk caps.
+
+| Period | Sharpe | CAGR | Max DD |
+|---|---|---|---|
+| 2017-19 (BTC+ETH) | 2.07 | 30.5% | -6.8% |
+| 2020-23 (BTC+ETH) | 1.41 | 24.6% | -15.7% |
+| Jul 2024-Nov 2026 (all four) | 1.09 | 16.2% | -11.8% |
+
+**Caveats:** the deflated Sharpe probability fell to 69% with 112 variants tried. The 2017-19 period has now been
+used for selection too, so **no untouched historical data remains**. Paper trading is the only remaining
+independent test.
