@@ -57,22 +57,24 @@ def _fetch_zip(url: str) -> pd.DataFrame | None:
         return _parse_kline_csv(z.read(z.namelist()[0]))
 
 
-def _list_monthly(symbol: str, interval: str) -> list[str]:
-    prefix = f"data/futures/um/monthly/klines/{symbol}/{interval}/"
+def _list_monthly(symbol: str, interval: str, market: str = "futures/um") -> list[str]:
+    prefix = f"data/{market}/monthly/klines/{symbol}/{interval}/"
     r = _session.get(S3_LIST, params={"delimiter": "/", "prefix": prefix}, timeout=60)
     r.raise_for_status()
     return sorted(re.findall(r"<Key>([^<]+\.zip)</Key>", r.text))
 
 
-def download_binance(symbol: str, interval: str = "15m", refresh: bool = False) -> pd.DataFrame:
-    """Download (incrementally) Binance USD-M futures klines into a parquet cache."""
-    path = _cache_path("binance", symbol, interval)
+def download_binance(symbol: str, interval: str = "15m", refresh: bool = False,
+                     market: str = "futures/um") -> pd.DataFrame:
+    """Download (incrementally) Binance klines into a parquet cache.
+    market: "futures/um" (USD-M perpetuals, default) or "spot"."""
+    path = _cache_path("binance" if market == "futures/um" else "binance_spot", symbol, interval)
     cached = pd.read_parquet(path) if path.exists() and not refresh else None
     have_until = cached.index[-1] if cached is not None and len(cached) else None
 
     frames = [cached] if cached is not None else []
     last_month_end = None
-    for key in _list_monthly(symbol, interval):
+    for key in _list_monthly(symbol, interval, market):
         ym = re.search(r"(\d{4})-(\d{2})\.zip$", key)
         y, m = int(ym.group(1)), int(ym.group(2))
         month_end = (datetime(y + (m == 12), m % 12 + 1, 1, tzinfo=timezone.utc))
@@ -90,7 +92,7 @@ def download_binance(symbol: str, interval: str = "15m", refresh: bool = False) 
     d = start
     today = datetime.now(timezone.utc).date()
     while d < today:
-        url = (f"{ARCHIVE}/data/futures/um/daily/klines/{symbol}/{interval}/"
+        url = (f"{ARCHIVE}/data/{market}/daily/klines/{symbol}/{interval}/"
                f"{symbol}-{interval}-{d.isoformat()}.zip")
         df = _fetch_zip(url)
         if df is not None:
@@ -108,9 +110,12 @@ def download_binance(symbol: str, interval: str = "15m", refresh: bool = False) 
 
 def download_yahoo(symbol: str, interval: str = "1h") -> pd.DataFrame:
     """Download the longest available Yahoo history for an interval (1h -> ~730 days)."""
-    rng = {"1h": "730d", "1d": "max"}[interval]
-    r = _session.get(YAHOO.format(sym=symbol),
-                     params={"range": rng, "interval": interval}, timeout=60)
+    if interval == "1h":
+        params = {"range": "730d", "interval": "1h"}
+    else:   # explicit dates: range=max silently downgrades to monthly bars
+        params = {"period1": 946684800, "period2": int(datetime.now(timezone.utc).timestamp()),
+                  "interval": "1d"}
+    r = _session.get(YAHOO.format(sym=symbol), params=params, timeout=60)
     r.raise_for_status()
     res = r.json()["chart"]["result"][0]
     q = res["indicators"]["quote"][0]
