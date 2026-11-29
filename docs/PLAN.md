@@ -250,3 +250,14 @@ final system was fixed.
 
 **FINAL SYSTEM:** 4h trend ensemble on BTC/ETH/Gold/Silver perps + midline ratchet stop + implied-vol sizing +
 10% vol target + limit-order entries, at base risk 1% (Standard), 1.5% (Growth) or 2% (Aggressive).
+
+## More trades, more profit (see `reports/moretrades-*.md`)
+- **Adopted: a finer 5-level ensemble (20/35/55/75/100 bars)**, about 60% more trades. Recent returns improve in every
+  slice: 2024 +19.8% -> +24.5%, 2025 +20.0% -> +20.4%, Jan-May 2026 +4.6% -> +5.3%, Jun-Nov 2026 +16.7% -> +17.4%,
+  all at the same drawdown. 2020-23 is slightly weaker (Sharpe 1.45 -> 1.35).
+- **Rejected: BTC/ETH 21:00-23:00 UTC session** (with maker fees). It worked until May 2026, then lost 23-31% a year
+  after CME bitcoin futures moved to 24/7 trading on 29 May 2026, which removed the daily close behind the effect.
+- **Rejected: gold Asian-session long.** Negative even at maker fees.
+
+**FINAL SYSTEM:** 5-level 4h trend ensemble on BTC/ETH/Gold/Silver perps + midline ratchet stop + implied-vol sizing +
+10% vol target + limit-order entries, at 1% base risk. About 45 trades a month.
