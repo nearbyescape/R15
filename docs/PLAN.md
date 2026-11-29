@@ -261,3 +261,23 @@ final system was fixed.
 
 **FINAL SYSTEM:** 5-level 4h trend ensemble on BTC/ETH/Gold/Silver perps + midline ratchet stop + implied-vol sizing +
 10% vol target + limit-order entries, at 1% base risk. About 45 trades a month.
+
+## Phase 3: KorouX platform (built)
+- **Live engine** (`backend/trader/live/`):
+  - Runs the final system 20 s after every 4h close.
+  - Replays the paper account, previews limit orders, and emits ORDER / FILLED / STOP_MOVE / CLOSED signals.
+  - Keeps a millisecond-stamped log of every step.
+- **Private access:**
+  - Super admin + one-time invite codes; user ID/password; self-hosted PNG captcha.
+  - "Are you ready for the trade?" checkbox that reveals the login button.
+  - 7-day sliding sessions (HttpOnly cookie on web, keychain token on mobile); login rate limiting.
+- **Web dashboard:**
+  - Live Binance tick stream with latency in ms, and a 4h chart with every engine line explained.
+  - Machine-activity feed (engine steps + live watch) with a glossary; animated signals and positions.
+  - Holding guidance with countdowns; step-by-step rulebook; admin page for invites, users and risk level.
+- **Mobile app (Expo):**
+  - Same features; notifications requested only on tap.
+  - Bundled KorouX notification sound on a high-priority channel; Android bundle verified.
+
+**Next:** deploy the API in a region Binance serves (e.g. Mumbai), create the super admin, invite users, and
+paper-trade for 2-3 months, comparing live signals with the backtest before using real money.
