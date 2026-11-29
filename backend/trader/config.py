@@ -12,14 +12,16 @@ class Instrument:
     binance_symbol: str          # Binance USD-M perpetual futures symbol
     yahoo_proxy: str | None      # longer-history proxy for research (underlying futures)
     slippage_bps: float          # assumed adverse slippage per fill, basis points
+    group: str                   # correlation group for portfolio risk caps
+    session: str = "24/7"        # "24/7" or "cme" (only trade while the underlying market is open)
 
 
 INSTRUMENTS: dict[str, Instrument] = {
-    "BTC": Instrument("BTC", "BTCUSDT", None, 1.0),
-    "ETH": Instrument("ETH", "ETHUSDT", None, 1.5),
-    "GOLD": Instrument("GOLD", "XAUUSDT", "GC=F", 3.0),
-    "SILVER": Instrument("SILVER", "XAGUSDT", "SI=F", 4.0),
-    "OIL": Instrument("OIL", "CLUSDT", "CL=F", 4.0),
+    "BTC": Instrument("BTC", "BTCUSDT", None, 1.0, "crypto"),
+    "ETH": Instrument("ETH", "ETHUSDT", None, 1.5, "crypto"),
+    "GOLD": Instrument("GOLD", "XAUUSDT", "GC=F", 3.0, "metals", "cme"),
+    "SILVER": Instrument("SILVER", "XAGUSDT", "SI=F", 4.0, "metals", "cme"),
+    "OIL": Instrument("OIL", "CLUSDT", "CL=F", 4.0, "energy", "cme"),
 }
 
 # Binance USD-M futures, regular (VIP 0) taker fee per side. Market orders assumed everywhere.

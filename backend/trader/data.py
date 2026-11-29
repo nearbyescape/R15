@@ -13,6 +13,7 @@ import re
 import zipfile
 from datetime import date, datetime, timedelta, timezone
 
+import numpy as np
 import pandas as pd
 import requests
 
@@ -143,10 +144,21 @@ def resample(df: pd.DataFrame, rule: str) -> pd.DataFrame:
     return out.dropna()
 
 
+def cme_open(index: pd.DatetimeIndex) -> np.ndarray:
+    """True while CME metals/energy futures trade (approx., UTC): Sunday 23:00 -> Friday 21:00,
+    excluding the daily 21:00-22:00 maintenance break. Binance perps keep quoting on weekends,
+    but with the underlying closed those bars are thin and distort indicators."""
+    wd, hr = index.day_of_week, index.hour
+    closed = (wd == 5) | ((wd == 6) & (hr < 23)) | ((wd == 4) & (hr >= 21)) | (hr == 21)
+    return ~np.asarray(closed)
+
+
 def load_timeframe(instrument: str, source: str, timeframe: str) -> pd.DataFrame:
     inst = INSTRUMENTS[instrument]
     if source == "binance":
         base = load("binance", inst.binance_symbol, "15m")
+        if inst.session == "cme":
+            base = base[cme_open(base.index)]
         return base if timeframe == "15m" else resample(base, timeframe)
     if source == "yahoo":
         if timeframe == "15m":

@@ -30,6 +30,7 @@ def main():
     b.add_argument("--source", choices=["binance", "yahoo"], default="binance")
     b.add_argument("--param", "-p", action="append", help="override, e.g. -p n_entry=55")
     sub.add_parser("research", help="walk-forward study of every instrument x strategy")
+    sub.add_parser("phase2", help="multi-asset trend portfolio study with holdout")
     a = ap.parse_args()
 
     if a.cmd == "download":
@@ -51,3 +52,6 @@ def main():
         save_params(chosen, REPORTS_DIR / "params.json")
         path = write_report(table, chosen, REPORTS_DIR / f"research-{stamp}.md")
         print(f"\nReport: {path}")
+    elif a.cmd == "phase2":
+        from trader.portfolio import phase2_report
+        print(f"Report: {phase2_report(REPORTS_DIR / f'phase2-{date.today().isoformat()}.md')}")

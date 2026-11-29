@@ -54,14 +54,19 @@ def _frame(df, entry, exit_long, exit_short, stop, trail=None, target=None):
 
 
 def trend_breakout(df: pd.DataFrame, p: dict) -> pd.DataFrame:
-    """Donchian channel breakout in the direction of the long-term EMA, ATR trailing stop."""
+    """Donchian channel breakout in the direction of the long-term EMA, ATR trailing stop.
+    Optional squeeze filter: only take breakouts after volatility contracted, i.e. when
+    ATR(14)/ATR(100) on the previous bar was below `squeeze`."""
     hi, lo = ta.donchian(df, p["n_entry"])
     trend = ta.ema(df["close"], p["ema_filter"])
     a = ta.atr(df, 14)
     c = df["close"]
+    ok = pd.Series(True, index=df.index)
+    if p.get("squeeze"):
+        ok = (a / ta.atr(df, 100)).shift(1) < p["squeeze"]
     entry = pd.Series(0, index=df.index)
-    entry[(c > hi) & (c > trend)] = 1
-    entry[(c < lo) & (c < trend)] = -1
+    entry[(c > hi) & (c > trend) & ok] = 1
+    entry[(c < lo) & (c < trend) & ok] = -1
     never = pd.Series(False, index=df.index)
     return _frame(df, entry, never, never, stop=p["atr_stop"] * a, trail=p["atr_stop"] * a)
 

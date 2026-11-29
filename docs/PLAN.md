@@ -39,8 +39,8 @@ Binance blocks US IP addresses.
 
 | # | Phase | Status | Gate to move on |
 |---|---|---|---|
-| 1 | Research engine: data, backtester with real costs, walk-forward validation | **v0.1 done** | Engine tested (11 tests) |
-| 2 | Strategy R&D: more strategies, portfolio combination, regime and session filters | Next | Portfolio out-of-sample Sharpe > 1, profit factor > 1.2, after costs and tax |
+| 1 | Research engine: data, backtester with real costs, walk-forward validation | **Done** | Engine tested |
+| 2 | Strategy R&D: more strategies, portfolio combination, regime and session filters | **Done; gate not passed (see below)** | Portfolio out-of-sample Sharpe > 1, profit factor > 1.2, after costs and tax |
 | 3 | Live signal service: WebSocket feed, bar-close signals, Telegram alerts | | Signals match a backtest of the same period |
 | 4 | Paper-trading log: track every signal as if taken, for 4–8 weeks | | Live results within the expected range of the backtest |
 | 5 | Web dashboard: signal feed, charts with levels, position-size calculator, trade journal, performance vs backtest | | |
@@ -49,8 +49,10 @@ Binance blocks US IP addresses.
 ## Risk rules (apply to every signal)
 - Risk at most 1% of equity per trade. Position size = risk ÷ stop distance. Max leverage 3x.
 - Skip a trade when fees plus slippage exceed 25% of the risk; tiny stops only pay fees.
-- Planned: a 3% daily loss limit, no signals for the rest of the day once it's hit, a cap of about 4%
-  on total open risk, and treating BTC/ETH and gold/silver as correlated pairs.
+- Portfolio caps (built in Phase 2): at most 6% total open risk, 3% per correlated group
+  (BTC+ETH, Gold+Silver), 3x total leverage.
+- Metals and oil generate signals only while CME futures are open; Binance's weekend quotes are ignored.
+- Planned for the signal service: a 3% daily loss limit, after which no new signals go out that day.
 
 ## Phase 1 findings (see `reports/`)
 - **Trend breakout (4h swing) is the only strategy with an edge**, on BTC, ETH, gold and silver.
@@ -65,3 +67,34 @@ Binance blocks US IP addresses.
   Getting the tax treatment confirmed is a business decision, not a coding one.
 - None of the 15 combinations passes the gate for real money yet. Phase 2 starts from trend-following
   and makes it stronger before anything goes live.
+
+## Phase 2 findings (see `reports/phase2-*.md`)
+**The strategy chosen for paper trading** is a trend-breakout ensemble on 4h bars for BTC, ETH, Gold and Silver.
+Each asset trades 20-, 55- and 100-bar breakouts at 1/3 size each, with a 200-EMA trend filter and a 6x ATR
+trailing stop. All four assets share one account with portfolio risk caps.
+
+**Method:** variants were compared only on BTC+ETH 2020-2023; the chosen one was then tested on 2024-2026 data
+that played no part in choosing it.
+
+**Holdout result (all four assets, Jul 2024 to Nov 2026, after all costs):**
++23.8% total, 9.4% a year, max drawdown -10.9%, Sharpe 0.79, profit factor 1.40, about 21 trades a month.
+
+What we learned:
+- **Trend-following is real but modest.** It was profitable in all 40 variants on 2020-2023 and again on the
+  unseen 2024-2026 data, on crypto and on metals.
+- **Tuning doesn't help.** The wider stop that looked best on 2020-2023 was no better than the original on
+  new data. Further optimisation on this history would mostly fit noise.
+- **Diversification helps.** Gold made the most money of the four since Jul 2024; BTC made the least.
+- **Dropped:** oil (made the portfolio worse) and the volatility-squeeze filter (fewer trades, no improvement).
+- **Binance check:** on gold and silver, Binance perps and CME futures gave similar results over the 11 months
+  both exist.
+- **Risk level (block-bootstrap Monte Carlo):** at 1% risk per trade, a typical year is about +8%, roughly
+  1 year in 4 loses money, and a 1-in-20 bad drawdown is about -16%. At 2% risk the typical year is about
+  +15%, but that drawdown deepens to about -30%. More profit only comes with proportionally more pain.
+
+**Gate (Sharpe > 1, profit factor > 1.2): not passed** (Sharpe 0.79).
+
+**Recommendation:** stop tuning on historical data. Build the live signal service (Phase 3) and paper-trade
+the chosen config at 0.5-1% risk for 2-3 months (Phase 4). Paper trading is the only remaining unbiased test.
+In parallel, look for genuinely new, uncorrelated return sources rather than re-tuning this one, e.g. more
+Binance markets or a funding-rate signal.

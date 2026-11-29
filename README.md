@@ -14,7 +14,8 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -e "backend[dev]"
 cd backend
 python -m trader download                      # Binance perps (15m) + Yahoo proxies (1h)
-python -m trader research                      # walk-forward study -> reports/
+python -m trader research                      # Phase 1 walk-forward study -> reports/
+python -m trader phase2                        # Phase 2 portfolio study with holdout -> reports/
 python -m trader backtest BTC trend_breakout -p n_entry=55
 pytest -q
 ```
@@ -33,9 +34,10 @@ backend/trader/
   data.py        Binance archive + Yahoo download, caching, resampling
   indicators.py  EMA, ATR, RSI, Bollinger, ADX, Donchian
   strategies.py  trend_breakout (4h), ema_momentum (1h), bb_reversion (15m)
-  backtest.py    bar-by-bar execution engine
+  backtest.py    bar-by-bar execution engine, single instrument or shared-capital portfolio
   metrics.py     return, drawdown, Sharpe, profit factor, R-multiples, after-tax
   research.py    walk-forward optimisation (out-of-sample results only)
+  portfolio.py   multi-asset trend portfolio, holdout test, sensitivity, Monte Carlo
   report.py      markdown report
-backend/tests/   engine and no-look-ahead tests
+backend/tests/   engine, portfolio, session and no-look-ahead tests
 ```

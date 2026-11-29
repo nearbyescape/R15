@@ -93,3 +93,53 @@ def test_strategies_have_no_lookahead(name):
     altered.iloc[cut:] *= 1.5                    # change the future...
     part = strat.signals(altered)
     pd.testing.assert_frame_equal(full.iloc[:cut], part.iloc[:cut])  # ...past signals unchanged
+
+
+# ---------- portfolio engine ----------
+
+def _rand_df(seed, n=600):
+    rng = np.random.default_rng(seed)
+    close = 100 * np.exp(np.cumsum(rng.normal(0, 0.01, n)))
+    return bars([(c, c * 1.006, c * 0.994, c) for c in close])
+
+
+def test_single_book_portfolio_matches_single_run():
+    df = _rand_df(1)
+    strat = STRATEGIES["trend_breakout"]
+    sig = strat.signals(df, {"n_entry": 20, "ema_filter": 50})
+    costs = bt.Costs(slippage_bps=2)
+    a = bt.run(df, sig, costs)
+    b = bt.run_portfolio([bt.Book(df, sig, costs)])
+    pd.testing.assert_series_equal(a.equity, b.equity)
+    assert len(a.trades) == len(b.trades) > 0
+
+
+def test_open_risk_cap_blocks_extra_positions():
+    df = bars([(100, 100, 100, 100)] * 4)
+    sig = signals(df, [1, 0, 0, 0])
+    books = [bt.Book(df, sig, NO_COST, label=f"b{k}") for k in range(3)]
+    res = bt.run_portfolio(books, bt.Risk(max_open_risk=0.02))   # room for two 1% trades
+    assert len(res.trades) == 2
+
+
+def test_group_cap_applies_per_group_only():
+    df = bars([(100, 100, 100, 100)] * 4)
+    sig = signals(df, [1, 0, 0, 0])
+    books = [bt.Book(df, sig, NO_COST, group="crypto"), bt.Book(df, sig, NO_COST, group="crypto"),
+             bt.Book(df, sig, NO_COST, group="metals")]
+    res = bt.run_portfolio(books, bt.Risk(max_group_risk=0.01))
+    assert len(res.trades) == 2                                   # one crypto + one metals
+
+
+def test_weight_scales_position_size():
+    df = bars([(100, 100, 100, 100)] * 3)
+    sig = signals(df, [1, 0, 0])
+    res = bt.run_portfolio([bt.Book(df, sig, NO_COST, weight=1 / 3)])
+    assert res.trades.qty.iloc[0] == pytest.approx(10_000 * 0.01 / 3 / 5)
+
+
+def test_cme_session_mask():
+    from trader.data import cme_open
+    idx = pd.DatetimeIndex(["2026-11-27 20:00", "2026-11-27 21:00", "2026-11-28 12:00",
+                            "2026-11-29 22:00", "2026-11-29 23:00", "2026-11-30 10:00"], tz="UTC")
+    assert list(cme_open(idx)) == [True, False, False, False, True, True]  # Fri, Fri close, Sat, Sun, Sun open, Mon

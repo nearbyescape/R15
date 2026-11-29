@@ -4,8 +4,12 @@
 - Market fills pay taker fee + adverse slippage. Gaps through a stop fill at the open.
 - If stop and target are both touched inside one bar, the stop is assumed hit (pessimistic).
 - Funding is charged every bar a position is open.
-- Position size = (equity * risk_per_trade) / stop distance, capped by max leverage.
+- Position size = (equity * risk_per_trade * weight) / stop distance, capped by max leverage.
 - Trades whose round-trip fee + slippage exceeds max_cost_to_risk of the stop distance are skipped.
+
+A `Book` is one strategy trading one instrument. An `Account` holds the shared cash and
+portfolio-level risk caps. `run` backtests a single book; `run_portfolio` runs many books
+against one account on a merged timeline.
 """
 from __future__ import annotations
 
@@ -15,6 +19,8 @@ import numpy as np
 import pandas as pd
 
 from trader import config
+
+INF = float("inf")
 
 
 @dataclass
@@ -28,10 +34,14 @@ class Costs:
 class Risk:
     equity: float = config.INITIAL_EQUITY
     risk_per_trade: float = config.RISK_PER_TRADE
-    max_leverage: float = config.MAX_LEVERAGE
+    max_leverage: float = config.MAX_LEVERAGE          # per position, x equity
     # Skip trades whose round-trip costs would eat more than this fraction of the risk.
     # Stops that tiny (e.g. weekend gold with near-zero volatility) are fee donations.
     max_cost_to_risk: float = config.MAX_COST_TO_RISK
+    # Portfolio caps, as fractions of equity (open risk = loss vs entry if every stop is hit).
+    max_open_risk: float = INF
+    max_group_risk: float = INF
+    max_total_leverage: float = INF
 
 
 @dataclass
@@ -40,105 +50,196 @@ class Result:
     equity: pd.Series
 
 
-TRADE_COLS = ["entry_time", "exit_time", "side", "entry", "exit", "qty", "pnl",
+TRADE_COLS = ["label", "entry_time", "exit_time", "side", "entry", "exit", "qty", "pnl",
               "fees", "funding", "r_multiple", "bars", "reason"]
+
+
+class Account:
+    def __init__(self, risk: Risk):
+        self.risk = risk
+        self.cash = risk.equity
+        self.books: list[Book] = []
+        self.trades: list[tuple] = []
+
+    def equity(self) -> float:
+        return self.cash + sum(b.open_pnl() for b in self.books)
+
+    def allowed_qty(self, book: "Book", q: float, sd: float, fill: float, eq: float) -> float:
+        """Shrink a new position to fit the portfolio caps; skip it if under 25% fits."""
+        r = self.risk
+        room = INF
+        if r.max_open_risk < INF:
+            used = sum(b.open_risk() for b in self.books)
+            room = min(room, (r.max_open_risk * eq - used) / sd)
+        if r.max_group_risk < INF and book.group:
+            used = sum(b.open_risk() for b in self.books if b.group == book.group)
+            room = min(room, (r.max_group_risk * eq - used) / sd)
+        if r.max_total_leverage < INF:
+            used = sum(b.notional() for b in self.books)
+            room = min(room, (r.max_total_leverage * eq - used) / fill)
+        allowed = min(q, max(room, 0.0))
+        return allowed if allowed >= 0.25 * q else 0.0
+
+
+class Book:
+    """One strategy's signals on one instrument, with its own position state."""
+
+    def __init__(self, df: pd.DataFrame, sig: pd.DataFrame, costs: Costs = Costs(), *,
+                 weight: float = 1.0, max_bars: int = 0, label: str = "", group: str | None = None):
+        self.o, self.h, self.l, self.c = (df[k].to_numpy(float) for k in ("open", "high", "low", "close"))
+        self.entry = sig["entry"].to_numpy(int)
+        self.ex_l = sig["exit_long"].to_numpy(bool)
+        self.ex_s = sig["exit_short"].to_numpy(bool)
+        self.stop_d, self.trail_d, self.tgt_d = (
+            sig[k].to_numpy(float) for k in ("stop_dist", "trail_dist", "target_dist"))
+        self.t = df.index
+        self.costs, self.weight, self.max_bars = costs, weight, max_bars
+        self.label, self.group = label, group
+        self.slip = costs.slippage_bps / 1e4
+        bar_hours = (pd.Series(self.t).diff().median().total_seconds() / 3600) if len(df) > 1 else 1
+        self.fund_per_bar = costs.funding_8h * bar_hours / 8
+        self.round_trip = 2 * (costs.fee + self.slip)
+        self.pos = 0
+        self.qty = self.px = self.stop = self.tgt = self.best = self.risk_amt = 0.0
+        self.fees = self.funding = 0.0
+        self.held = self.i_entry = 0
+        self.mark = np.nan
+
+    # --- state queries used by the account ---
+    def open_pnl(self) -> float:
+        return self.pos * self.qty * (self.mark - self.px) if self.pos else 0.0
+
+    def open_risk(self) -> float:
+        return self.qty * max(0.0, self.pos * (self.px - self.stop)) if self.pos else 0.0
+
+    def notional(self) -> float:
+        return self.qty * self.mark if self.pos else 0.0
+
+    # --- execution ---
+    def _close(self, acct: Account, i: int, exit_px: float, reason: str) -> None:
+        fee = self.qty * exit_px * self.costs.fee
+        gross = self.pos * self.qty * (exit_px - self.px)
+        acct.cash += gross - fee
+        self.fees += fee
+        pnl = gross - self.fees - self.funding
+        acct.trades.append((self.label, self.t[self.i_entry], self.t[i], self.pos, self.px, exit_px,
+                            self.qty, pnl, self.fees, self.funding,
+                            pnl / self.risk_amt if self.risk_amt else 0.0, self.held, reason))
+        self.pos = 0
+
+    def on_open(self, i: int, acct: Account) -> None:
+        """Fill orders decided at the previous bar's close at this bar's open."""
+        if i == 0:
+            return
+        o = self.o[i]
+        exited_side = 0
+        if self.pos:
+            reason = None
+            if (self.pos == 1 and self.ex_l[i - 1]) or (self.pos == -1 and self.ex_s[i - 1]):
+                reason = "exit_signal"
+            elif self.entry[i - 1] == -self.pos:
+                reason = "reverse"
+            elif self.max_bars and self.held >= self.max_bars:
+                reason = "time"
+            if reason:
+                exited_side = self.pos
+                self._close(acct, i, o * (1 - self.pos * self.slip), reason)
+        side, sd = self.entry[i - 1], self.stop_d[i - 1]
+        r = acct.risk
+        if (self.pos or not side or side == exited_side or not np.isfinite(sd) or sd <= 0
+                or self.round_trip * o > r.max_cost_to_risk * sd):
+            return
+        fill = o * (1 + side * self.slip)
+        eq = acct.equity()
+        if eq <= 0:
+            return
+        q = eq * r.risk_per_trade * self.weight / sd
+        q = min(q, eq * r.max_leverage / fill)
+        q = acct.allowed_qty(self, q, sd, fill, eq)
+        if q <= 0:
+            return
+        self.pos, self.qty, self.px, self.held, self.i_entry = side, q, fill, 0, i
+        self.stop = fill - side * sd
+        td = self.tgt_d[i - 1]
+        self.tgt = fill + side * td if np.isfinite(td) else np.nan
+        self.best = fill
+        self.risk_amt = q * sd
+        self.fees = q * fill * self.costs.fee
+        self.funding = 0.0
+        self.mark = o
+        acct.cash -= self.fees
+
+    def on_bar(self, i: int, acct: Account) -> None:
+        """Intrabar stop/target checks, trailing-stop update, funding, mark-to-market."""
+        h, l, c, o = self.h[i], self.l[i], self.c[i], self.o[i]
+        if self.pos == 1:
+            if l <= self.stop:
+                self._close(acct, i, min(self.stop, o) * (1 - self.slip), "stop")
+            elif np.isfinite(self.tgt) and h >= self.tgt:
+                self._close(acct, i, max(self.tgt, o), "target")
+        elif self.pos == -1:
+            if h >= self.stop:
+                self._close(acct, i, max(self.stop, o) * (1 + self.slip), "stop")
+            elif np.isfinite(self.tgt) and l <= self.tgt:
+                self._close(acct, i, min(self.tgt, o), "target")
+        if self.pos:
+            self.held += 1
+            td = self.trail_d[i]
+            if self.pos == 1:
+                self.best = max(self.best, h)
+                if np.isfinite(td):
+                    self.stop = max(self.stop, self.best - td)
+            else:
+                self.best = min(self.best, l)
+                if np.isfinite(td):
+                    self.stop = min(self.stop, self.best + td)
+            f = self.qty * c * self.fund_per_bar
+            acct.cash -= f
+            self.funding += f
+        self.mark = c
+
+    def close_at_end(self, acct: Account) -> None:
+        if self.pos:
+            self._close(acct, len(self.c) - 1, self.c[-1], "end_of_data")
+
+
+def _result(acct: Account, eq: pd.Series) -> Result:
+    return Result(pd.DataFrame(acct.trades, columns=TRADE_COLS), eq)
 
 
 def run(df: pd.DataFrame, sig: pd.DataFrame, costs: Costs = Costs(), risk: Risk = Risk(),
         max_bars: int = 0) -> Result:
-    o, h, l, c = (df[k].to_numpy(float) for k in ("open", "high", "low", "close"))
-    entry = sig["entry"].to_numpy(int)
-    ex_l, ex_s = sig["exit_long"].to_numpy(bool), sig["exit_short"].to_numpy(bool)
-    stop_d, trail_d, tgt_d = (sig[k].to_numpy(float) for k in ("stop_dist", "trail_dist", "target_dist"))
-    t = df.index
-    n = len(df)
-    slip = costs.slippage_bps / 1e4
-    bar_hours = (t[1] - t[0]).total_seconds() / 3600 if n > 1 else 1
-    fund_per_bar = costs.funding_8h * bar_hours / 8
-    round_trip = 2 * (costs.fee + slip)
+    acct = Account(risk)
+    book = Book(df, sig, costs, max_bars=max_bars)
+    acct.books = [book]
+    eq = np.empty(len(df))
+    for i in range(len(df)):
+        book.on_open(i, acct)
+        book.on_bar(i, acct)
+        eq[i] = acct.equity()
+    book.close_at_end(acct)
+    if len(df):
+        eq[-1] = acct.cash
+    return _result(acct, pd.Series(eq, index=df.index, name="equity"))
 
-    cash = risk.equity
-    eq = np.empty(n)
-    trades = []
-    pos = 0
-    qty = px = stop = tgt = best = risk_amt = 0.0
-    fees_acc = fund_acc = 0.0
-    held = i_entry = 0
 
-    def close(i, exit_px, reason):
-        nonlocal cash, pos, fees_acc
-        fee = qty * exit_px * costs.fee
-        gross = pos * qty * (exit_px - px)
-        cash += gross - fee
-        fees_acc += fee
-        pnl = gross - fees_acc - fund_acc
-        trades.append((t[i_entry], t[i], pos, px, exit_px, qty, pnl, fees_acc, fund_acc,
-                       pnl / risk_amt if risk_amt else 0.0, held, reason))
-        pos = 0
-
-    eq[0] = cash
-    for i in range(1, n):
-        # 1) orders decided at the previous close, filled at this open
-        exited_side = 0
-        if pos:
-            reason = None
-            if (pos == 1 and ex_l[i - 1]) or (pos == -1 and ex_s[i - 1]):
-                reason = "exit_signal"
-            elif entry[i - 1] == -pos:
-                reason = "reverse"
-            elif max_bars and held >= max_bars:
-                reason = "time"
-            if reason:
-                exited_side = pos
-                close(i, o[i] * (1 - pos * slip), reason)
-        side = entry[i - 1]
-        sd = stop_d[i - 1]
-        if (not pos and side and side != exited_side and np.isfinite(sd) and sd > 0
-                and round_trip * o[i] <= risk.max_cost_to_risk * sd):
-            fill = o[i] * (1 + side * slip)
-            q = cash * risk.risk_per_trade / sd
-            q = min(q, cash * risk.max_leverage / fill)
-            if q > 0 and cash > 0:
-                pos, qty, px, held, i_entry = side, q, fill, 0, i
-                stop = fill - side * sd
-                tgt = fill + side * tgt_d[i - 1] if np.isfinite(tgt_d[i - 1]) else np.nan
-                best = fill
-                risk_amt = q * sd
-                fees_acc = q * fill * costs.fee
-                fund_acc = 0.0
-                cash -= fees_acc
-
-        # 2) intrabar stop / target checks (stop first = pessimistic)
-        if pos == 1:
-            if l[i] <= stop:
-                close(i, min(stop, o[i]) * (1 - slip), "stop")
-            elif np.isfinite(tgt) and h[i] >= tgt:
-                close(i, max(tgt, o[i]), "target")
-        elif pos == -1:
-            if h[i] >= stop:
-                close(i, max(stop, o[i]) * (1 + slip), "stop")
-            elif np.isfinite(tgt) and l[i] <= tgt:
-                close(i, min(tgt, o[i]), "target")
-
-        # 3) trailing stop update (uses this bar, applies from the next bar), funding, mark-to-market
-        if pos:
-            held += 1
-            if pos == 1:
-                best = max(best, h[i])
-                if np.isfinite(trail_d[i]):
-                    stop = max(stop, best - trail_d[i])
-            else:
-                best = min(best, l[i])
-                if np.isfinite(trail_d[i]):
-                    stop = min(stop, best + trail_d[i])
-            f = qty * c[i] * fund_per_bar
-            cash -= f
-            fund_acc += f
-            eq[i] = cash + pos * qty * (c[i] - px)
-        else:
-            eq[i] = cash
-
-    if pos:
-        close(n - 1, c[-1], "end_of_data")
-        eq[-1] = cash
-    return Result(pd.DataFrame(trades, columns=TRADE_COLS), pd.Series(eq, index=t, name="equity"))
+def run_portfolio(books: list[Book], risk: Risk = Risk()) -> Result:
+    """Run several books against one shared account on the union of their timestamps."""
+    acct = Account(risk)
+    acct.books = books
+    idx = books[0].t
+    for b in books[1:]:
+        idx = idx.union(b.t)
+    pos = np.array([b.t.get_indexer(idx) for b in books])     # -1 where a book has no bar
+    eq = np.empty(len(idx))
+    for k in range(len(idx)):
+        active = [(b, int(i)) for b, i in zip(books, pos[:, k]) if i >= 0]
+        for b, i in active:
+            b.on_open(i, acct)
+        for b, i in active:
+            b.on_bar(i, acct)
+        eq[k] = acct.equity()
+    for b in books:
+        b.close_at_end(acct)
+    eq[-1] = acct.cash
+    return _result(acct, pd.Series(eq, index=idx, name="equity"))
