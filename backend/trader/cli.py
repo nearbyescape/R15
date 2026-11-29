@@ -35,6 +35,7 @@ def main():
     sub.add_parser("sleeves", help="backtest the deep-research shortlist and combinations")
     sub.add_parser("meta", help="meta-labeling ML layer: walk-forward and reverse tests")
     sub.add_parser("refine", help="round-2 research refinements, pre-registered")
+    sub.add_parser("recent", help="recent-regime study with locked holdout")
     a = ap.parse_args()
 
     if a.cmd == "download":
@@ -71,3 +72,6 @@ def main():
     elif a.cmd == "refine":
         from trader.refine import refine_report
         print(f"Report: {refine_report(REPORTS_DIR / f'refine-{date.today().isoformat()}.md')}")
+    elif a.cmd == "recent":
+        from trader.recent import recent_report
+        print(f"Report: {recent_report(REPORTS_DIR / f'recent-{date.today().isoformat()}.md')}")

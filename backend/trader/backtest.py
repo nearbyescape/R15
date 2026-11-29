@@ -28,6 +28,9 @@ class Costs:
     fee: float = config.TAKER_FEE
     slippage_bps: float = 1.0
     funding_8h: float = config.FUNDING_RATE_8H
+    # Optional cheaper entries: a resting limit order at the open pays the maker fee, no slippage.
+    entry_fee: float | None = None
+    entry_slippage_bps: float | None = None
 
 
 @dataclass
@@ -184,7 +187,8 @@ class Book:
         if (self.pos or not side or side == exited_side or not np.isfinite(sd) or sd <= 0
                 or self.round_trip * o > r.max_cost_to_risk * sd):
             return
-        fill = o * (1 + side * self.slip)
+        e_slip = self.slip if self.costs.entry_slippage_bps is None else self.costs.entry_slippage_bps / 1e4
+        fill = o * (1 + side * e_slip)
         eq = acct.equity()
         if eq <= 0:
             return
@@ -205,7 +209,7 @@ class Book:
         self.tgt = fill + side * td if np.isfinite(td) else np.nan
         self.best = fill
         self.risk_amt = q * sd
-        self.fees = q * fill * self.costs.fee
+        self.fees = q * fill * (self.costs.fee if self.costs.entry_fee is None else self.costs.entry_fee)
         self.funding = 0.0
         self.mark = o
         acct.cash -= self.fees

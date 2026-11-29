@@ -221,3 +221,12 @@ def test_stop_level_ratchets_and_never_loosens():
     sig["stop_level"] = [95.0, 95.0, 104.5, 90.0, 90.0]   # midline jumps up, then (wrongly) drops
     tr = bt.run_portfolio([bt.Book(df, sig, NO_COST)]).trades.iloc[0]
     assert tr.reason == "stop" and tr.exit == pytest.approx(104.5)   # ratcheted level held
+
+
+def test_maker_entry_fee_and_no_entry_slippage():
+    df = bars([(100, 100, 100, 100)] * 4)
+    costs = bt.Costs(fee=0.0005, slippage_bps=10, funding_8h=0.0, entry_fee=0.0002, entry_slippage_bps=0.0)
+    sig = signals(df, [1, 0, 0, 0], exit_long=[False, True, False, False])
+    tr = bt.run(df, sig, costs).trades.iloc[0]
+    assert tr.entry == pytest.approx(100.0) and tr.exit == pytest.approx(99.9)
+    assert tr.fees == pytest.approx(tr.qty * (100.0 * 0.0002 + 99.9 * 0.0005))

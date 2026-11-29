@@ -235,3 +235,18 @@ The actionable items were refinements to the existing system, tested under a pre
 **Caveats:** the deflated Sharpe probability fell to 69% with 112 variants tried. The 2017-19 period has now been
 used for selection too, so **no untouched historical data remains**. Paper trading is the only remaining
 independent test.
+
+## Recent-regime study (see `reports/recent-*.md`)
+Designed on **Jan 2024 - May 2026** only. **Jun - Nov 2026 was locked** as a holdout and opened once, after the
+final system was fixed.
+- **18-config grid (4h/1h x 3 lookback sets x 3 stops):** the current 4h / 20-55-100 / midline system is at
+  the top (Sharpe 1.03). The midline stop beats ATR stops in every combination; 1h bars with tight stops lose to fees.
+- **Quarterly adaptive re-selection:** worse (Sharpe 0.51 vs 0.87 for the fixed system). Not adopted.
+- **Limit-order (maker) entries:** Sharpe 1.03 -> 1.12, CAGR 14.4% -> 16.0%, fees down by about a third. **Adopted.**
+- **Return dial:** base risk per trade (1% / 1.5% / 2% gives 16% / 21% / 25% CAGR on the design window). Raising the
+  vol target adds little.
+- **Locked holdout, Jun-Nov 2026:** FINAL at 1% risk returned +16.7% in about 6 months, max DD -7.2%, Sharpe 1.99.
+  At 1.5% it returned +18.9% (DD -10.5%); at 2% it returned +19.7% (DD -13.7%).
+
+**FINAL SYSTEM:** 4h trend ensemble on BTC/ETH/Gold/Silver perps + midline ratchet stop + implied-vol sizing +
+10% vol target + limit-order entries, at base risk 1% (Standard), 1.5% (Growth) or 2% (Aggressive).

@@ -55,6 +55,8 @@ class Spec:
     short_mult: float = 1.0             # size multiplier for short entries
     blackout: object = None             # callable(index) -> bool mask of bars whose signals are skipped
     asset_size: dict = field(default_factory=dict)     # {asset: Series multiplier by bar}
+    timeframe: str = "4h"               # bar size for signals and execution
+    maker_entries: bool = False         # enter with limit orders: maker fee 0.02%, no slippage
 
     def weight(self, asset: str) -> float:
         n_crypto = sum(INSTRUMENTS[a].group == "crypto" for a in self.assets)
@@ -65,11 +67,12 @@ class Spec:
 _cache: dict = {}
 
 
-def _frame(asset: str) -> pd.DataFrame:
-    if asset not in _cache:
+def _frame(asset: str, timeframe: str = "4h") -> pd.DataFrame:
+    key = asset if timeframe == "4h" else (asset, timeframe)
+    if key not in _cache:
         src = "yahoo" if INSTRUMENTS[asset].yahoo_proxy else "binance"
-        _cache[asset] = load_timeframe(asset, src, TREND.timeframe)
-    return _cache[asset]
+        _cache[key] = load_timeframe(asset, src, timeframe)
+    return _cache[key]
 
 
 def _funding(asset):
@@ -111,12 +114,14 @@ def run(spec: Spec, start=None, end=None) -> bt.Result | None:
     books = []
     for a in spec.assets:
         inst = INSTRUMENTS[a]
-        full = _frame(a)
+        full = _frame(a, spec.timeframe)
         df = full[(full.index >= (start or full.index[0])) & (full.index <= (end or full.index[-1]))]
         if len(df) < 200:
             continue                                                  # no history in this period
         costs = bt.Costs(fee=bt.Costs().fee * spec.cost_mult,
-                         slippage_bps=inst.slippage_bps * spec.cost_mult)
+                         slippage_bps=inst.slippage_bps * spec.cost_mult,
+                         entry_fee=0.0002 if spec.maker_entries else None,
+                         entry_slippage_bps=0.0 if spec.maker_entries else None)
         fund = _funding(a) if spec.real_funding and a in CRYPTO_WITH_FUNDING else None
         for params, w in spec.group_sleeves.get(inst.group, spec.sleeves):
             sig = _signals(spec, a, params, full).loc[df.index]
