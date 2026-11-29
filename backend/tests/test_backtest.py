@@ -1,0 +1,95 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from trader import backtest as bt
+from trader.strategies import STRATEGIES
+
+NO_COST = bt.Costs(fee=0.0, slippage_bps=0.0, funding_8h=0.0)
+
+
+def bars(rows):
+    idx = pd.date_range("2024-01-01", periods=len(rows), freq="1h", tz="UTC")
+    return pd.DataFrame(rows, columns=["open", "high", "low", "close"], index=idx).assign(volume=1.0)
+
+
+def signals(df, entries, stop=5.0, target=np.nan, trail=np.nan, exit_long=None):
+    n = len(df)
+    return pd.DataFrame({
+        "entry": entries,
+        "exit_long": exit_long or [False] * n,
+        "exit_short": [False] * n,
+        "stop_dist": [stop] * n,
+        "trail_dist": [trail] * n,
+        "target_dist": [target] * n,
+    }, index=df.index)
+
+
+def test_fills_at_next_open_and_sizes_by_risk():
+    df = bars([(100, 101, 99, 100), (102, 103, 101, 102), (102, 110, 101, 109)])
+    res = bt.run(df, signals(df, [1, 0, 0]), NO_COST)
+    tr = res.trades.iloc[0]
+    assert tr.entry == 102                       # next bar's open, not the signal bar's close
+    assert tr.qty == pytest.approx(10_000 * 0.01 / 5)  # 1% risk / 5 stop distance = 20
+    assert tr.reason == "end_of_data"
+    assert res.equity.iloc[-1] == pytest.approx(10_000 + 20 * (109 - 102))
+
+
+def test_stop_loses_exactly_one_r_without_costs():
+    df = bars([(100, 100, 100, 100), (100, 101, 99, 100), (100, 100, 94, 95)])
+    tr = bt.run(df, signals(df, [1, 0, 0]), NO_COST).trades.iloc[0]
+    assert tr.reason == "stop" and tr.exit == 95
+    assert tr.r_multiple == pytest.approx(-1.0)
+
+
+def test_gap_through_stop_fills_at_open():
+    df = bars([(100, 100, 100, 100), (100, 101, 99, 100), (90, 91, 88, 89)])
+    tr = bt.run(df, signals(df, [1, 0, 0]), NO_COST).trades.iloc[0]
+    assert tr.exit == 90 and tr.r_multiple == pytest.approx(-2.0)
+
+
+def test_stop_wins_when_stop_and_target_touch_same_bar():
+    df = bars([(100, 100, 100, 100), (100, 100, 100, 100), (100, 120, 80, 100)])
+    tr = bt.run(df, signals(df, [1, 0, 0], target=10.0), NO_COST).trades.iloc[0]
+    assert tr.reason == "stop"
+
+
+def test_fees_and_slippage_are_charged_both_sides():
+    df = bars([(100, 100, 100, 100)] * 4)
+    costs = bt.Costs(fee=0.001, slippage_bps=10, funding_8h=0.0)
+    tr = bt.run(df, signals(df, [1, 0, 0, 0], exit_long=[False, True, False, False]), costs).trades.iloc[0]
+    assert tr.entry == pytest.approx(100.1) and tr.exit == pytest.approx(99.9)
+    assert tr.pnl < 0 and tr.fees == pytest.approx(tr.qty * (100.1 + 99.9) * 0.001)
+
+
+def test_leverage_cap_limits_position():
+    df = bars([(100, 100, 100, 100)] * 3)
+    tr = bt.run(df, signals(df, [1, 0, 0], stop=0.01), NO_COST, bt.Risk(max_leverage=2)).trades.iloc[0]
+    assert tr.qty * tr.entry == pytest.approx(20_000)
+
+
+def test_skips_trades_where_costs_dwarf_the_stop():
+    df = bars([(100, 100, 100, 100)] * 3)
+    costs = bt.Costs(fee=0.0005, slippage_bps=1, funding_8h=0.0)  # round trip 0.12 per 100
+    assert bt.run(df, signals(df, [1, 0, 0], stop=0.2), costs).trades.empty
+    assert len(bt.run(df, signals(df, [1, 0, 0], stop=1.0), costs).trades) == 1
+
+
+def test_trailing_stop_ratchets_up_only():
+    df = bars([(100, 100, 100, 100), (100, 101, 99, 100), (100, 120, 100, 119), (119, 119, 109, 110)])
+    tr = bt.run(df, signals(df, [1, 0, 0, 0], stop=5.0, trail=5.0), NO_COST).trades.iloc[0]
+    assert tr.reason == "stop" and tr.exit == pytest.approx(115)
+
+
+@pytest.mark.parametrize("name", list(STRATEGIES))
+def test_strategies_have_no_lookahead(name):
+    rng = np.random.default_rng(0)
+    close = 100 * np.exp(np.cumsum(rng.normal(0, 0.01, 1500)))
+    df = bars([(c, c * 1.005, c * 0.995, c) for c in close])
+    strat = STRATEGIES[name]
+    full = strat.signals(df)
+    cut = 1200
+    altered = df.copy()
+    altered.iloc[cut:] *= 1.5                    # change the future...
+    part = strat.signals(altered)
+    pd.testing.assert_frame_equal(full.iloc[:cut], part.iloc[:cut])  # ...past signals unchanged

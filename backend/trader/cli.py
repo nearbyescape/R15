@@ -1,0 +1,53 @@
+"""Command line: download data, backtest one strategy, or run the full walk-forward study."""
+import argparse
+from datetime import date
+
+from trader import backtest as bt
+from trader.config import INSTRUMENTS, REPORTS_DIR
+from trader.data import download_all, load_timeframe
+from trader.metrics import summarize
+from trader.report import write_report
+from trader.research import research_all, save_params
+from trader.strategies import STRATEGIES
+
+
+def _kv(items):
+    out = {}
+    for it in items or []:
+        k, v = it.split("=")
+        out[k] = float(v) if "." in v else int(v)
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="trader")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("download", help="download / update market data")
+    d.add_argument("instruments", nargs="*", help=f"subset of {list(INSTRUMENTS)} (default: all)")
+    b = sub.add_parser("backtest", help="backtest one strategy with fixed parameters")
+    b.add_argument("instrument", choices=list(INSTRUMENTS))
+    b.add_argument("strategy", choices=list(STRATEGIES))
+    b.add_argument("--source", choices=["binance", "yahoo"], default="binance")
+    b.add_argument("--param", "-p", action="append", help="override, e.g. -p n_entry=55")
+    sub.add_parser("research", help="walk-forward study of every instrument x strategy")
+    a = ap.parse_args()
+
+    if a.cmd == "download":
+        bad = set(a.instruments) - set(INSTRUMENTS)
+        if bad:
+            ap.error(f"unknown instruments: {sorted(bad)}")
+        download_all(a.instruments or None)
+    elif a.cmd == "backtest":
+        strat = STRATEGIES[a.strategy]
+        params = {**strat.defaults, **_kv(a.param)}
+        df = load_timeframe(a.instrument, a.source, strat.timeframe)
+        costs = bt.Costs(slippage_bps=INSTRUMENTS[a.instrument].slippage_bps)
+        res = bt.run(df, strat.signals(df, params), costs, max_bars=params.get("max_bars", 0))
+        for k, v in summarize(res).items():
+            print(f"{k:22s} {v:.2f}" if isinstance(v, float) else f"{k:22s} {v}")
+    elif a.cmd == "research":
+        table, chosen = research_all()
+        stamp = date.today().isoformat()
+        save_params(chosen, REPORTS_DIR / "params.json")
+        path = write_report(table, chosen, REPORTS_DIR / f"research-{stamp}.md")
+        print(f"\nReport: {path}")

@@ -1,0 +1,168 @@
+"""Historical OHLCV download and caching.
+
+Sources
+- Binance public archive (data.binance.vision): USD-M perpetual futures klines.
+  Monthly zips for completed months, daily zips for the current month.
+- Yahoo Finance chart API: 1h bars (last ~730 days) of the underlying commodity
+  futures, used as a longer-history research proxy for GOLD / SILVER / OIL.
+"""
+from __future__ import annotations
+
+import io
+import re
+import zipfile
+from datetime import date, datetime, timedelta, timezone
+
+import pandas as pd
+import requests
+
+from trader.config import DATA_DIR, INSTRUMENTS
+
+ARCHIVE = "https://data.binance.vision"
+S3_LIST = "https://s3-ap-northeast-1.amazonaws.com/data.binance.vision"
+YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
+COLS = ["open", "high", "low", "close", "volume"]
+HEADERS = {"User-Agent": "Mozilla/5.0 (research-client)"}
+
+_session = requests.Session()
+_session.headers.update(HEADERS)
+
+
+def _cache_path(source: str, symbol: str, interval: str):
+    safe = re.sub(r"[^A-Za-z0-9]", "_", symbol)
+    return DATA_DIR / source / f"{safe}-{interval}.parquet"
+
+
+def _parse_kline_csv(raw: bytes) -> pd.DataFrame:
+    df = pd.read_csv(io.BytesIO(raw), header=None)
+    if not str(df.iloc[0, 0]).isdigit():          # newer files carry a header row
+        df = df.iloc[1:]
+    ts = pd.to_numeric(df[0])
+    unit = "us" if ts.iloc[0] > 1e14 else "ms"    # spot switched to microseconds in 2025
+    out = pd.DataFrame(
+        {c: pd.to_numeric(df[i + 1]) for i, c in enumerate(COLS)}
+    )
+    out.index = pd.to_datetime(ts.values, unit=unit, utc=True)
+    out.index.name = "time"
+    return out
+
+
+def _fetch_zip(url: str) -> pd.DataFrame | None:
+    r = _session.get(url, timeout=60)
+    if r.status_code == 404:
+        return None
+    r.raise_for_status()
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        return _parse_kline_csv(z.read(z.namelist()[0]))
+
+
+def _list_monthly(symbol: str, interval: str) -> list[str]:
+    prefix = f"data/futures/um/monthly/klines/{symbol}/{interval}/"
+    r = _session.get(S3_LIST, params={"delimiter": "/", "prefix": prefix}, timeout=60)
+    r.raise_for_status()
+    return sorted(re.findall(r"<Key>([^<]+\.zip)</Key>", r.text))
+
+
+def download_binance(symbol: str, interval: str = "15m", refresh: bool = False) -> pd.DataFrame:
+    """Download (incrementally) Binance USD-M futures klines into a parquet cache."""
+    path = _cache_path("binance", symbol, interval)
+    cached = pd.read_parquet(path) if path.exists() and not refresh else None
+    have_until = cached.index[-1] if cached is not None and len(cached) else None
+
+    frames = [cached] if cached is not None else []
+    last_month_end = None
+    for key in _list_monthly(symbol, interval):
+        ym = re.search(r"(\d{4})-(\d{2})\.zip$", key)
+        y, m = int(ym.group(1)), int(ym.group(2))
+        month_end = (datetime(y + (m == 12), m % 12 + 1, 1, tzinfo=timezone.utc))
+        last_month_end = month_end
+        if have_until is not None and month_end <= have_until:
+            continue
+        df = _fetch_zip(f"{ARCHIVE}/{key}")
+        if df is not None:
+            frames.append(df)
+
+    # Daily files for the days after the last complete month (archive lags ~1 day).
+    start = last_month_end.date() if last_month_end else date.today() - timedelta(days=40)
+    if have_until is not None:
+        start = max(start, have_until.date())
+    d = start
+    today = datetime.now(timezone.utc).date()
+    while d < today:
+        url = (f"{ARCHIVE}/data/futures/um/daily/klines/{symbol}/{interval}/"
+               f"{symbol}-{interval}-{d.isoformat()}.zip")
+        df = _fetch_zip(url)
+        if df is not None:
+            frames.append(df)
+        d += timedelta(days=1)
+
+    if not frames:
+        raise RuntimeError(f"No Binance data found for {symbol} {interval}")
+    out = pd.concat(frames)
+    out = out[~out.index.duplicated(keep="last")].sort_index()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out.to_parquet(path)
+    return out
+
+
+def download_yahoo(symbol: str, interval: str = "1h") -> pd.DataFrame:
+    """Download the longest available Yahoo history for an interval (1h -> ~730 days)."""
+    rng = {"1h": "730d", "1d": "max"}[interval]
+    r = _session.get(YAHOO.format(sym=symbol),
+                     params={"range": rng, "interval": interval}, timeout=60)
+    r.raise_for_status()
+    res = r.json()["chart"]["result"][0]
+    q = res["indicators"]["quote"][0]
+    out = pd.DataFrame({c: q[c] for c in COLS},
+                       index=pd.to_datetime(res["timestamp"], unit="s", utc=True))
+    out.index.name = "time"
+    out = out.dropna()
+    out = out[(out[["open", "high", "low", "close"]] > 0).all(axis=1)]
+
+    path = _cache_path("yahoo", symbol, interval)
+    if path.exists():                              # keep history beyond Yahoo's window
+        out = pd.concat([pd.read_parquet(path), out])
+        out = out[~out.index.duplicated(keep="last")].sort_index()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out.to_parquet(path)
+    return out
+
+
+def load(source: str, symbol: str, interval: str) -> pd.DataFrame:
+    path = _cache_path(source, symbol, interval)
+    if not path.exists():
+        raise FileNotFoundError(f"{path} missing - run `python -m trader download` first")
+    return pd.read_parquet(path)
+
+
+def resample(df: pd.DataFrame, rule: str) -> pd.DataFrame:
+    """Aggregate OHLCV bars to a coarser timeframe, e.g. '1h', '4h'."""
+    rule = rule.replace("m", "min") if rule.endswith("m") else rule
+    out = df.resample(rule, origin="epoch", label="left", closed="left").agg(
+        {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"})
+    return out.dropna()
+
+
+def load_timeframe(instrument: str, source: str, timeframe: str) -> pd.DataFrame:
+    inst = INSTRUMENTS[instrument]
+    if source == "binance":
+        base = load("binance", inst.binance_symbol, "15m")
+        return base if timeframe == "15m" else resample(base, timeframe)
+    if source == "yahoo":
+        if timeframe == "15m":
+            raise ValueError("Yahoo proxy has 1h bars only")
+        base = load("yahoo", inst.yahoo_proxy, "1h")
+        return base if timeframe == "1h" else resample(base, timeframe)
+    raise ValueError(source)
+
+
+def download_all(instruments: list[str] | None = None, log=print) -> None:
+    for key in instruments or INSTRUMENTS:
+        inst = INSTRUMENTS[key]
+        df = download_binance(inst.binance_symbol, "15m")
+        log(f"{key:6s} binance {inst.binance_symbol:8s} 15m  {len(df):>7d} bars  "
+            f"{df.index[0]:%Y-%m-%d} -> {df.index[-1]:%Y-%m-%d %H:%M}")
+        if inst.yahoo_proxy:
+            dy = download_yahoo(inst.yahoo_proxy, "1h")
+            log(f"{key:6s} yahoo   {inst.yahoo_proxy:8s} 1h   {len(dy):>7d} bars  "
+                f"{dy.index[0]:%Y-%m-%d} -> {dy.index[-1]:%Y-%m-%d %H:%M}")
