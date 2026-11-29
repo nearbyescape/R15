@@ -1,0 +1,73 @@
+"""SQLite persistence: signal events, engine state, push tokens, user settings."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from pathlib import Path
+
+from trader.config import DATA_DIR
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, type TEXT NOT NULL,
+    asset TEXT, label TEXT, payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS push_tokens (token TEXT PRIMARY KEY, platform TEXT, created INTEGER, enabled INTEGER DEFAULT 1);
+"""
+DEFAULT_SETTINGS = {"equity": 10_000.0, "risk_level": "standard"}
+
+
+class Store:
+    def __init__(self, path: Path | str | None = None):
+        self.path = str(path or DATA_DIR / "live.db")
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        self.db = sqlite3.connect(self.path, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+
+    # events ------------------------------------------------------------------------------
+    def add_event(self, ev: dict) -> dict:
+        with self._lock:
+            cur = self.db.execute("INSERT INTO events (ts, type, asset, label, payload) VALUES (?,?,?,?,?)",
+                                  (ev["ts"], ev["type"], ev.get("asset"), ev.get("label"), json.dumps(ev)))
+            self.db.commit()
+        return {**ev, "id": cur.lastrowid}
+
+    def events(self, limit: int = 50) -> list[dict]:
+        rows = self.db.execute("SELECT id, payload FROM events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [{**json.loads(r["payload"]), "id": r["id"]} for r in rows]
+
+    # key/value -----------------------------------------------------------------------------
+    def get(self, key: str, default=None):
+        row = self.db.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+        return json.loads(row["value"]) if row else default
+
+    def put(self, key: str, value) -> None:
+        with self._lock:
+            self.db.execute("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                            (key, json.dumps(value)))
+            self.db.commit()
+
+    def settings(self) -> dict:
+        return {**DEFAULT_SETTINGS, **(self.get("settings", {}) or {})}
+
+    def update_settings(self, **changes) -> dict:
+        s = {**self.settings(), **{k: v for k, v in changes.items() if v is not None}}
+        self.put("settings", s)
+        return s
+
+    # push tokens ---------------------------------------------------------------------------
+    def add_token(self, token: str, platform: str, ts: int) -> None:
+        with self._lock:
+            self.db.execute("INSERT INTO push_tokens (token, platform, created, enabled) VALUES (?,?,?,1) "
+                            "ON CONFLICT(token) DO UPDATE SET enabled=1, platform=excluded.platform", (token, platform, ts))
+            self.db.commit()
+
+    def disable_token(self, token: str) -> None:
+        with self._lock:
+            self.db.execute("UPDATE push_tokens SET enabled = 0 WHERE token = ?", (token,))
+            self.db.commit()
+
+    def tokens(self) -> list[str]:
+        return [r["token"] for r in self.db.execute("SELECT token FROM push_tokens WHERE enabled = 1")]

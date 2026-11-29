@@ -251,6 +251,33 @@ class Book:
             self.funding += f
         self.mark = c
 
+    def preview_entry(self, acct: Account, price: float) -> dict | None:
+        """The order this book would place at the next bar's open, given the signal on the last
+        closed bar and an expected fill near `price`. Mirrors on_open exactly; None if no order."""
+        n = len(self.c)
+        if n == 0 or self.pos:
+            return None
+        side, sd = int(self.entry[n - 1]), self.stop_d[n - 1]
+        r = acct.risk
+        if not side or not np.isfinite(sd) or sd <= 0 or self.round_trip * price > r.max_cost_to_risk * sd:
+            return None
+        mult = 1.0 if self.size is None else self.size[n - 1]
+        if not np.isfinite(mult) or mult <= 0:
+            return None
+        e_slip = self.slip if self.costs.entry_slippage_bps is None else self.costs.entry_slippage_bps / 1e4
+        fill = price * (1 + side * e_slip)
+        eq = acct.equity()
+        q = eq * r.risk_per_trade * self.weight * acct.risk_multiplier() * mult / sd
+        q = min(q, eq * r.max_leverage / fill)
+        q = acct.allowed_qty(self, q, sd, fill, eq)
+        if q <= 0:
+            return None
+        stop = fill - side * sd
+        if self.stop_lvl is not None and np.isfinite(self.stop_lvl[n - 1]) and side * (fill - self.stop_lvl[n - 1]) > 0:
+            stop = self.stop_lvl[n - 1]
+        return {"side": side, "qty": float(q), "price": float(fill), "stop": float(stop),
+                "risk": float(q * abs(fill - stop)), "equity": float(eq)}
+
     def close_at_end(self, acct: Account) -> None:
         if self.pos:
             self._close(acct, len(self.c) - 1, self.c[-1], "end_of_data")
@@ -276,8 +303,10 @@ def run(df: pd.DataFrame, sig: pd.DataFrame, costs: Costs = Costs(), risk: Risk 
     return _result(acct, pd.Series(eq, index=df.index, name="equity"))
 
 
-def run_portfolio(books: list[Book], risk: Risk = Risk()) -> Result:
-    """Run several books against one shared account on the union of their timestamps."""
+def run_portfolio(books: list[Book], risk: Risk = Risk(), close_at_end: bool = True,
+                  account_out: list | None = None) -> Result:
+    """Run several books against one shared account on the union of their timestamps.
+    close_at_end=False leaves positions open (live engine); account_out receives the Account."""
     acct = Account(risk)
     acct.books = books
     idx = books[0].t
@@ -293,7 +322,10 @@ def run_portfolio(books: list[Book], risk: Risk = Risk()) -> Result:
             b.on_bar(i, acct)
         eq[k] = acct.equity()
         acct.snapshot(idx[k], eq[k])
-    for b in books:
-        b.close_at_end(acct)
-    eq[-1] = acct.cash
+    if account_out is not None:
+        account_out.append(acct)
+    if close_at_end:
+        for b in books:
+            b.close_at_end(acct)
+        eq[-1] = acct.cash
     return _result(acct, pd.Series(eq, index=idx, name="equity"))
