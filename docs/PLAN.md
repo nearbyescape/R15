@@ -178,3 +178,29 @@ prices as a proxy (perps did not exist yet), with longs charged the baseline fun
 | 10% | 24% | -6% | 13% | -17% | 13% | -9% |
 | 15% | 38% | -9% | 19% | -24% | 19% | -13% |
 | 20% | 53% | -12% | 28% | -27% | 26% | -18% |
+
+## ML layer: meta-labeling (see `reports/meta-*.md`)
+A gradient-boosted classifier scores every new trend signal, using only information available at the signal,
+and the score sets the position size: 0.5x-1.5x, averaging below 1x. It is trained walk-forward by year on
+trades that closed before the test year, and checked in reverse on the untouched 2017-2019 data.
+
+| Period | Baseline Sharpe / CAGR / DD | With ML sizing |
+|---|---|---|
+| 2023-2026 | 1.12 / 14.4% / -12.7% | **1.23 / 17.4% / -13.0%** |
+| Jul 2024-2026 | 0.99 / 12.7% / -10.8% | **1.08 / 14.5% / -8.5%** |
+| 2017-2019 (reverse) | 1.78 / 21.2% / -5.3% | 1.76 / 23.8% / -7.6% |
+
+**What it learned:** it favours breakouts aligned with the past month's momentum, on unusually high volume, and
+not overstretched from the 200 EMA. Skipping trades outright (the filter policy) did not help.
+
+**Final system for Phase 3:** 4h trend ensemble on BTC/ETH/Gold/Silver perps + volatility target + ML sizing.
+The signal service will log baseline and ML-sized results side by side during paper trading, so the ML layer is
+validated live before it is trusted.
+
+Engine-based risk dial with ML sizing (portfolio risk caps limit how far returns scale):
+
+| Vol target | CAGR 2023-26 / max DD | CAGR Jul 2024-26 / max DD |
+|---|---|---|
+| 10% | 17.4% / -13.0% | 14.5% / -8.5% |
+| 15% | 20.7% / -13.7% | 19.5% / -9.6% |
+| 20% | 23.2% / -14.0% | 22.5% / -11.4% |

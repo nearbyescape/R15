@@ -204,3 +204,11 @@ def test_daily_sleeve_executes_next_open_no_lookahead():
     assert r.iloc[1] == 0.0
     assert r.iloc[2] == pytest.approx(0.10 - 0.0005)
     assert r.iloc[3] == pytest.approx(-0.0005)                       # exit cost
+
+
+def test_size_multiplier_scales_and_skips():
+    df = bars([(100, 100, 100, 100)] * 3)
+    sig = signals(df, [1, 0, 0])
+    half = bt.run_portfolio([bt.Book(df, sig.assign(size=0.5), NO_COST)]).trades
+    assert half.qty.iloc[0] == pytest.approx(10_000 * 0.01 / 5 * 0.5)
+    assert bt.run_portfolio([bt.Book(df, sig.assign(size=0.0), NO_COST)]).trades.empty

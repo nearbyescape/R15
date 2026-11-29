@@ -50,6 +50,7 @@ class Spec:
     delay_bars: int = 0                 # act this many bars after the signal (manual execution lag)
     cost_mult: float = 1.0              # stress test: multiply fees and slippage
     asset_weights: dict = field(default_factory=dict)  # optional per-asset size multiplier
+    size_maps: dict | None = None       # {(asset, n_entry): Series of size multipliers by bar}
 
     def weight(self, asset: str) -> float:
         n_crypto = sum(INSTRUMENTS[a].group == "crypto" for a in self.assets)
@@ -83,6 +84,9 @@ def _signals(spec: Spec, asset: str, params: dict, df: pd.DataFrame) -> pd.DataF
         known = f.reindex(df.index + step, method="ffill").to_numpy()  # known at each bar's close
         sig.loc[(sig.entry == 1).to_numpy() & (known > hi), "entry"] = 0
         sig.loc[(sig.entry == -1).to_numpy() & (known < lo), "entry"] = 0
+    if spec.size_maps is not None:
+        m = spec.size_maps.get((asset, params["n_entry"]))
+        sig["size"] = 1.0 if m is None else m.reindex(sig.index).fillna(1.0).to_numpy()
     if spec.delay_bars:
         sig = sig.shift(spec.delay_bars)
         sig["entry"] = sig["entry"].fillna(0).astype(int)

@@ -115,6 +115,8 @@ class Book:
         self.ex_s = sig["exit_short"].to_numpy(bool)
         self.stop_d, self.trail_d, self.tgt_d = (
             sig[k].to_numpy(float) for k in ("stop_dist", "trail_dist", "target_dist"))
+        # Optional per-signal size multiplier (e.g. from a meta-labeling model); 0 = skip the trade.
+        self.size = sig["size"].to_numpy(float) if "size" in sig else None
         self.t = df.index
         self.costs, self.weight, self.max_bars = costs, weight, max_bars
         self.label, self.group = label, group
@@ -184,7 +186,10 @@ class Book:
         eq = acct.equity()
         if eq <= 0:
             return
-        q = eq * r.risk_per_trade * self.weight * acct.risk_multiplier() / sd
+        mult = 1.0 if self.size is None else self.size[i - 1]
+        if not np.isfinite(mult) or mult <= 0:
+            return
+        q = eq * r.risk_per_trade * self.weight * acct.risk_multiplier() * mult / sd
         q = min(q, eq * r.max_leverage / fill)
         q = acct.allowed_qty(self, q, sd, fill, eq)
         if q <= 0:
