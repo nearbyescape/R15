@@ -185,7 +185,8 @@ class Auth:
 
 
 class Captcha:
-    """Self-hosted text captcha rendered as SVG: distorted characters, noise curves and dots."""
+    """Self-hosted captcha rendered server-side as a PNG (rotated, warped characters with noise), so the
+    answer never appears as text in the page."""
 
     def __init__(self, ttl: int = 300):
         self.ttl = ttl
@@ -200,7 +201,7 @@ class Captcha:
         with self._lock:
             self._items = {k: v for k, v in self._items.items() if v[1] > now}
             self._items[cid] = (answer, now + self.ttl)
-        return {"id": cid, "svg": self._svg(answer, rnd), "expires_in": self.ttl}
+        return {"id": cid, "image": self._png(answer, rnd), "expires_in": self.ttl}
 
     def verify(self, cid: str, guess: str) -> bool:
         with self._lock:
@@ -208,30 +209,45 @@ class Captcha:
         return bool(item) and item[1] > time.time() and hmac.compare_digest(item[0], (guess or "").strip().upper())
 
     @staticmethod
-    def _svg(text: str, rnd: random.Random, w: int = 200, h: int = 64) -> str:
-        parts = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">',
-                 f'<rect width="{w}" height="{h}" rx="14" fill="#F3F4F0"/>']
-        for _ in range(5):
-            x1, y1, x2, y2 = rnd.uniform(0, w), rnd.uniform(0, h), rnd.uniform(0, w), rnd.uniform(0, h)
-            cx, cy = rnd.uniform(0, w), rnd.uniform(-h, 2 * h)
-            parts.append(f'<path d="M{x1:.0f},{y1:.0f} Q{cx:.0f},{cy:.0f} {x2:.0f},{y2:.0f}" stroke="#{rnd.choice(["9FC72A", "494B57", "2350BE", "C0193F"])}" '
-                         f'stroke-width="{rnd.uniform(1, 2.2):.1f}" fill="none" opacity="0.55"/>')
+    def _png(text: str, rnd: random.Random, w: int = 200, h: int = 64) -> str:
+        import base64
+        import io
+
+        from PIL import Image, ImageDraw, ImageFilter, ImageFont
+        scale = 2                                                     # draw at 2x for crisp edges
+        W, H = w * scale, h * scale
+        img = Image.new("RGB", (W, H), (243, 244, 240))
+        d = ImageDraw.Draw(img)
+        colors = [(18, 19, 25), (10, 122, 69), (35, 80, 190), (73, 75, 87)]
+        for _ in range(6):                                            # background noise arcs
+            x0, y0 = rnd.randint(-W // 2, W), rnd.randint(-H, H)
+            d.arc((x0, y0, x0 + rnd.randint(W // 2, W), y0 + rnd.randint(H, 2 * H)), rnd.randint(0, 180), rnd.randint(180, 360),
+                  fill=rnd.choice([(159, 199, 42), (192, 25, 63), (35, 80, 190)]), width=rnd.randint(2, 4))
+        try:
+            font = ImageFont.load_default(size=int(42 * scale))
+        except TypeError:                                             # very old Pillow
+            font = ImageFont.load_default()
         for i, ch in enumerate(text):
-            x = 22 + i * 36 + rnd.uniform(-4, 4)
-            y = 44 + rnd.uniform(-7, 7)
-            rot = rnd.uniform(-28, 28)
-            size = rnd.uniform(28, 36)
-            skew = rnd.uniform(-12, 12)
-            parts.append(f'<text x="{x:.1f}" y="{y:.1f}" font-family="Georgia, serif" font-size="{size:.0f}" font-weight="700" '
-                         f'fill="#{rnd.choice(["121319", "0A7A45", "2350BE", "494B57"])}" '
-                         f'transform="rotate({rot:.0f} {x:.0f} {y:.0f}) skewX({skew:.0f})">{ch}</text>')
-        for _ in range(40):
-            parts.append(f'<circle cx="{rnd.uniform(0, w):.0f}" cy="{rnd.uniform(0, h):.0f}" r="{rnd.uniform(0.6, 1.6):.1f}" fill="#494B57" opacity="0.5"/>')
-        parts.append(f'<path d="M0,{rnd.uniform(20, 44):.0f} ' + " ".join(
-            f'L{x},{h / 2 + 14 * math.sin(x / 23 + rnd.uniform(0, .3)):.0f}' for x in range(0, w + 1, 10)) +
-            '" stroke="#121319" stroke-width="1.4" fill="none" opacity="0.35"/>')
-        parts.append("</svg>")
-        return "".join(parts)
+            tile = Image.new("RGBA", (int(50 * scale), int(60 * scale)), (0, 0, 0, 0))
+            ImageDraw.Draw(tile).text((6 * scale, 0), ch, font=font, fill=rnd.choice(colors) + (255,))
+            tile = tile.rotate(rnd.uniform(-30, 30), resample=Image.BICUBIC, expand=False)
+            img.paste(tile, (int((10 + i * 36 + rnd.uniform(-4, 4)) * scale), int(rnd.uniform(-2, 12) * scale)), tile)
+        # wave warp
+        warped = Image.new("RGB", (W, H), (243, 244, 240))
+        amp, period, phase = rnd.uniform(3, 6) * scale, rnd.uniform(60, 90) * scale, rnd.uniform(0, 6.3)
+        for x in range(0, W, 2):
+            off = int(amp * math.sin(x / period * 6.283 + phase))
+            warped.paste(img.crop((x, 0, x + 2, H)), (x, off))
+        d = ImageDraw.Draw(warped)
+        for _ in range(3):                                            # strike-through lines
+            d.line([(0, rnd.randint(0, H)), (W, rnd.randint(0, H))], fill=rnd.choice(colors), width=rnd.randint(2, 3))
+        for _ in range(250):
+            x, y = rnd.randint(0, W - 1), rnd.randint(0, H - 1)
+            d.point((x, y), fill=rnd.choice(colors))
+        out = warped.filter(ImageFilter.SMOOTH).resize((w, h), Image.LANCZOS)
+        buf = io.BytesIO()
+        out.save(buf, format="PNG", optimize=True)
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
 class RateLimiter:

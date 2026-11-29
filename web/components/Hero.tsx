@@ -25,6 +25,8 @@ export function Hero({ overview, perf }: { overview: Overview | null; perf: Perf
     <section className="relative overflow-hidden rounded-[28px] bg-[#121319] px-6 py-8 text-white sm:px-10 sm:py-10">
       <motion.div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-lime/20 blur-3xl"
         animate={{ scale: [1, 1.15, 1], opacity: [0.5, 0.8, 0.5] }} transition={{ duration: 8, repeat: Infinity }} />
+      <motion.img src="/emblem-white.png" alt="" aria-hidden className="pointer-events-none absolute -bottom-16 right-[38%] hidden w-64 opacity-[0.06] lg:block"
+        initial={{ rotate: -8, opacity: 0 }} animate={{ rotate: 0, opacity: 0.06 }} transition={{ duration: 1.4 }} />
       <svg className="pointer-events-none absolute bottom-0 left-0 h-24 w-full opacity-30" viewBox="0 0 800 120" preserveAspectRatio="none" aria-hidden>
         <motion.path d="M0,100 C120,90 160,40 260,60 C360,80 380,20 480,30 C580,40 620,90 700,50 L800,20" fill="none" stroke="#C8EE55" strokeWidth="3"
           variants={DRAW} initial="hidden" animate="show" transition={{ duration: 2.2, ease: "easeInOut" }} />
@@ -44,7 +46,7 @@ export function Hero({ overview, perf }: { overview: Overview | null; perf: Perf
             A breakout ensemble with ratchet stops and volatility-aware sizing. Every step the machine takes is shown live, to the millisecond.
           </motion.p>
           <div className="mt-6 grid max-w-xl grid-cols-3 gap-2 sm:gap-3">
-            {[["Equity", perf ? `${usd(perf.equity_now).split(".")[0]}` : "—"], ["Return", perf ? pct(perf.return_pct) : "—"], ["Data", overview?.source?.replace("binance-", "") ?? "—"]].map(([k, v], i) => (
+            {[["Paper equity", perf ? `${usd(perf.equity_now).split(".")[0]}` : "—"], ["Return", perf ? pct(perf.return_pct) : "—"], ["Data", overview?.source?.replace("binance-", "") ?? "—"]].map(([k, v], i) => (
               <motion.div key={k} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7 + i * 0.08 }} className="min-w-0 rounded-2xl bg-white/5 px-3 py-3 ring-1 ring-white/10 sm:px-4">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-white/50">{k}</div>
                 <div className="num mt-0.5 truncate text-[15px] font-extrabold sm:text-lg">{v}</div>

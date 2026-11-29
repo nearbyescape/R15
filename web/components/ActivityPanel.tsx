@@ -4,6 +4,7 @@ import { Activity as ActivityIcon, Cpu, Radio } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clockMs } from "@/lib/format";
 import type { Activity } from "@/lib/types";
+import { STAGE_KEY } from "./Learn";
 
 const STAGE_COLOR: Record<string, string> = {
   "cycle.start": "bg-[#121319] text-white", "cycle.done": "bg-lime text-[#121319]", "data.fetch": "bg-soft text-body",
@@ -14,6 +15,7 @@ const STAGE_COLOR: Record<string, string> = {
 
 export function ActivityPanel({ activity, tps, latency }: { activity: Activity[]; tps: number; latency: number }) {
   const [filter, setFilter] = useState<"all" | "engine" | "live">("all");
+  const [help, setHelp] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const items = useMemo(() => activity.filter((a) => filter === "all" || (a.origin ?? "engine") === filter).slice(-120).reverse(), [activity, filter]);
   const last = activity.filter((a) => a.origin !== "live").at(-1);
@@ -42,7 +44,18 @@ export function ActivityPanel({ activity, tps, latency }: { activity: Activity[]
             {f === "live" ? "live watch" : f}
           </button>
         ))}
+        <button onClick={() => setHelp((h) => !h)} className={`pill ml-auto px-3 py-1 text-xs font-bold transition ${help ? "bg-lime text-[#121319]" : "bg-soft text-body"}`}>What does it mean?</button>
       </div>
+      <AnimatePresence>
+        {help && (
+          <motion.dl initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+            className="scroll-thin mx-3 mt-2 max-h-56 space-y-1.5 overflow-y-auto rounded-2xl bg-soft p-3 text-[12px]">
+            {Object.entries(STAGE_KEY).map(([k, v]) => (
+              <div key={k} className="flex gap-2"><dt className={`pill h-fit shrink-0 px-2 py-0.5 font-semibold ${STAGE_COLOR[k] ?? "bg-card text-body"}`}>{k}</dt><dd className="text-body">{v}</dd></div>
+            ))}
+          </motion.dl>
+        )}
+      </AnimatePresence>
       <div ref={list} className="scroll-thin mt-2 flex-1 space-y-1.5 overflow-y-auto px-3 pb-3" style={{ maxHeight: 520 }}>
         <AnimatePresence initial={false} mode="popLayout">
           {items.map((a) => (
@@ -55,7 +68,7 @@ export function ActivityPanel({ activity, tps, latency }: { activity: Activity[]
                 {a.asset && <span className="text-body">{a.asset}</span>}
                 {a.duration_ms != null && <span className="num ml-auto text-muted">{a.origin === "live" ? "feed " : ""}{a.duration_ms.toFixed(a.duration_ms < 10 ? 2 : 0)} ms</span>}
               </div>
-              <p className="mt-0.5 text-[13px] leading-snug text-ink">{a.message}</p>
+              <p className="mt-0.5 text-[13px] leading-snug text-ink" title={STAGE_KEY[a.stage]}>{a.message}</p>
             </motion.div>
           ))}
         </AnimatePresence>

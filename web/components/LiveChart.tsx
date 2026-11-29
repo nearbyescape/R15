@@ -7,6 +7,7 @@ import { price } from "@/lib/format";
 import type { Kline } from "@/lib/binance";
 import type { ChartData, Tick } from "@/lib/types";
 import { AnimatedNumber } from "./AnimatedNumber";
+import { ChartKey } from "./Learn";
 
 const css = (v: string) => (typeof window === "undefined" ? "#000" : `rgb(${getComputedStyle(document.documentElement).getPropertyValue(v).trim().split(" ").join(",")})`);
 type Layer = "ema" | "ch20" | "ch100" | "trades" | "levels";
@@ -163,6 +164,7 @@ export function LiveChart({ charts, ticks, kline }: { charts: Record<string, Cha
           ))}
         </div>
       )}
+      <ChartKey />
     </section>
   );
 }

@@ -33,6 +33,6 @@ export function notify(title: string, body: string) {
   if (!alertsEnabled()) return;
   playSignal();
   if ("Notification" in window && Notification.permission === "granted") {
-    try { new Notification(title, { body, tag: `${PRODUCT}-${Date.now()}`, icon: "/icon.svg" }); } catch { /* ignore */ }
+    try { new Notification(title, { body, tag: `${PRODUCT}-${Date.now()}`, icon: "/icon-192.png" }); } catch { /* ignore */ }
   }
 }

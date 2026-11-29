@@ -8,9 +8,10 @@ export interface Activity { id: number | string; ts: number; stage: string; mess
   duration_ms?: number | null; level: "info" | "warn" | "error"; origin?: "engine" | "live" }
 export interface Position { label: string; asset: Asset; symbol: string; sleeve: number; side: "LONG" | "SHORT";
   entry: number; stop: number; mark: number; qty: number; notional: number; pnl: number; r: number; opened: number;
-  bars_held: number }
+  bars_held: number; hold_median_h: number; hold_p75_h: number; hold_p90_h: number; hold_sample: number;
+  typical_exit: number; review_by: number; next_stop_update: number; risk_to_stop: number; locked_in: boolean }
 export interface Order { label: string; asset: Asset; symbol: string; sleeve: number; side: "LONG" | "SHORT";
-  price: number; stop: number; qty: number; notional: number; risk_usdt: number; stop_pct: number }
+  price: number; stop: number; qty: number; notional: number; risk_usdt: number; stop_pct: number; expires: number }
 export interface SignalEvent { id?: number; ts: number; type: "ORDER" | "FILLED" | "STOP_MOVE" | "CLOSED" | "TEST";
   asset: Asset; label: string; title: string; body: string; side?: string; price?: number; stop?: number;
   r?: number; demo?: boolean }
@@ -27,3 +28,4 @@ export interface Performance { equity: Point[]; start: number; start_equity: num
   return_pct: number; max_dd_pct: number; sharpe: number; trades: number; win_rate_pct: number;
   profit_factor: number; recent_trades: Trade[] }
 export interface Tick { price: number; prev: number; ts: number; latency: number }
+export interface Me { username: string; role: "super_admin" | "user"; equity: number; created: number; invited_by?: string | null; scale: number }

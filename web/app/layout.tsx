@@ -2,9 +2,10 @@ import "./globals.css";
 import type { Metadata, Viewport } from "next";
 
 export const metadata: Metadata = {
-  title: "TrendPilot",
-  description: "Live trend-following signals for BTC, ETH, Gold and Silver futures",
-  icons: { icon: "/icon.svg" },
+  title: "KorouX",
+  description: "Private live trend-following signals for BTC, ETH, Gold and Silver futures",
+  icons: { icon: "/favicon.png", apple: "/icon-192.png" },
+  robots: { index: false, follow: false },
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#121319" };
 

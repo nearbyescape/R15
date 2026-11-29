@@ -4,6 +4,7 @@ import { NAME } from "@/lib/config";
 import { ago, price, usd } from "@/lib/format";
 import type { Order, Position } from "@/lib/types";
 import { AnimatedNumber } from "./AnimatedNumber";
+import { HoldGuide, OrderExpiry } from "./HoldGuide";
 
 export function Positions({ positions, orders }: { positions: Position[]; orders: Order[] }) {
   const total = positions.reduce((s, p) => s + p.pnl, 0);
@@ -35,6 +36,7 @@ export function Positions({ positions, orders }: { positions: Position[]; orders
               <div><div className="text-muted">Stop</div><span className="text-loss">{price(p.stop, p.asset)}</span></div>
               <div className="text-right"><div className="text-muted">P&L</div><span className={p.pnl >= 0 ? "text-gain" : "text-loss"}>{p.pnl >= 0 ? "+" : ""}{usd(p.pnl)}</span></div>
             </div>
+            <div className="mt-2.5"><HoldGuide p={p} /></div>
           </motion.div>
         ))}
       </div>
@@ -47,7 +49,7 @@ export function Positions({ positions, orders }: { positions: Position[]; orders
           </thead>
           <tbody>
             <AnimatePresence initial={false}>
-              {positions.map((p, i) => (
+              {positions.flatMap((p, i) => [(
                 <motion.tr key={p.label} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
                   transition={{ delay: i * 0.03 }} className="border-t border-line">
                   <td className="px-5 py-3"><div className="font-extrabold">{NAME[p.asset]}</div><div className="text-xs text-muted">{p.sleeve}-bar · {ago(p.opened)}</div></td>
@@ -58,8 +60,9 @@ export function Positions({ positions, orders }: { positions: Position[]; orders
                   <td className="num px-5 py-3">{p.qty.toFixed(4)}</td>
                   <td className={`num px-5 py-3 font-bold ${p.pnl >= 0 ? "text-gain" : "text-loss"}`}>{p.pnl >= 0 ? "+" : ""}{usd(p.pnl)}</td>
                   <td className={`num px-5 py-3 font-extrabold ${p.r >= 0 ? "text-gain" : "text-loss"}`}>{p.r >= 0 ? "+" : ""}{p.r.toFixed(2)}R</td>
-                </motion.tr>
-              ))}
+                </motion.tr>), (
+                <motion.tr key={p.label + "-g"} initial={{ opacity: 0 }} animate={{ opacity: 1 }}><td colSpan={8} className="px-5 pb-3"><HoldGuide p={p} /></td></motion.tr>
+              )])}
             </AnimatePresence>
           </tbody>
         </table>
@@ -72,6 +75,7 @@ export function Positions({ positions, orders }: { positions: Position[]; orders
             {orders.map((o) => (
               <motion.div key={o.label} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} className="rounded-2xl bg-card p-3 text-sm">
                 <span className={`font-extrabold ${o.side === "LONG" ? "text-gain" : "text-loss"}`}>{o.side}</span> {NAME[o.asset]} · limit <b className="num">{price(o.price, o.asset)}</b> · stop <span className="num text-loss">{price(o.stop, o.asset)}</span> · size <span className="num">{o.qty.toFixed(4)}</span> · risk <span className="num">{usd(o.risk_usdt)}</span>
+                <div className="mt-1"><OrderExpiry expires={o.expires} /></div>
               </motion.div>
             ))}
           </div>

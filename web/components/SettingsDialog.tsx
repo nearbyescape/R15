@@ -6,8 +6,8 @@ import { send } from "@/lib/api";
 
 const LEVELS = [["standard", "Standard", "1% risk per trade"], ["growth", "Growth", "1.5% risk"], ["aggressive", "Aggressive", "2% risk"]];
 
-export function SettingsDialog({ open, onClose, settings, onSaved }: {
-  open: boolean; onClose: () => void; settings?: { equity: number; risk_level: string }; onSaved: () => void;
+export function SettingsDialog({ open, onClose, settings, onSaved, isAdmin }: {
+  open: boolean; onClose: () => void; settings?: { equity: number; risk_level: string }; onSaved: () => void; isAdmin: boolean;
 }) {
   const [equity, setEquity] = useState(String(settings?.equity ?? 10000));
   const [level, setLevel] = useState(settings?.risk_level ?? "standard");
@@ -15,7 +15,7 @@ export function SettingsDialog({ open, onClose, settings, onSaved }: {
   useEffect(() => { if (settings) { setEquity(String(settings.equity)); setLevel(settings.risk_level); } }, [settings]);
   const save = async () => {
     setBusy(true);
-    try { await send("/api/settings", "PUT", { equity: Number(equity), risk_level: level }); onSaved(); onClose(); }
+    try { await send("/api/settings", "PUT", isAdmin ? { equity: Number(equity), risk_level: level } : { equity: Number(equity) }); onSaved(); onClose(); }
     finally { setBusy(false); }
   };
   return (
@@ -32,7 +32,8 @@ export function SettingsDialog({ open, onClose, settings, onSaved }: {
             <input value={equity} onChange={(e) => setEquity(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal"
               className="num mt-2 w-full rounded-2xl border border-line bg-soft px-4 py-3 text-lg font-extrabold outline-none focus:border-ink" />
             <p className="mt-1 text-xs text-muted">Order sizes in every signal are scaled to this amount.</p>
-            <div className="mt-5 text-xs font-bold uppercase tracking-wider text-muted">Risk level</div>
+            {isAdmin ? <>
+            <div className="mt-5 text-xs font-bold uppercase tracking-wider text-muted">Risk level (whole platform)</div>
             <div className="mt-2 grid grid-cols-3 gap-2">
               {LEVELS.map(([k, t, d]) => (
                 <button key={k} onClick={() => setLevel(k)} className={`rounded-2xl border p-3 text-left transition ${level === k ? "border-transparent bg-[#121319] text-white" : "border-line hover:border-body"}`}>
@@ -40,6 +41,7 @@ export function SettingsDialog({ open, onClose, settings, onSaved }: {
                 </button>
               ))}
             </div>
+            </> : <p className="mt-5 rounded-2xl bg-soft p-3 text-xs text-body">Risk level: <b className="capitalize">{level}</b> · set by the super admin.</p>}
             <button onClick={save} disabled={busy} className="pill mt-6 w-full bg-[#121319] py-3.5 text-sm font-extrabold text-white transition hover:bg-black disabled:opacity-60">
               {busy ? "Saving…" : "Save and recalculate"}
             </button>

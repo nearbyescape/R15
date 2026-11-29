@@ -1,6 +1,10 @@
-export const PRODUCT = "TrendPilot";
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
-export const WS_URL = API_URL.replace(/^http/, "ws") + "/ws";
+export const PRODUCT = "KorouX";
+/** Empty = same origin (the API serves the built web app). Set NEXT_PUBLIC_API_URL for local dev. */
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+export const wsUrl = () => {
+  const base = API_URL || (typeof window !== "undefined" ? window.location.origin : "");
+  return base.replace(/^http/, "ws") + "/ws";
+};
 export const BINANCE_WS = "wss://fstream.binance.com/stream";
 export const ASSETS = ["BTC", "ETH", "GOLD", "SILVER"] as const;
 export const SYMBOL: Record<string, string> = { BTC: "BTCUSDT", ETH: "ETHUSDT", GOLD: "XAUUSDT", SILVER: "XAGUSDT" };

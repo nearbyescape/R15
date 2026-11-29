@@ -1,32 +1,20 @@
 "use client";
 import { motion } from "framer-motion";
-import { Bell, BellRing, Settings2 } from "lucide-react";
-import { PRODUCT } from "@/lib/config";
+import { Bell, BellRing, LogOut, Settings2, ShieldCheck } from "lucide-react";
+import { send } from "@/lib/api";
+import type { Me } from "@/lib/types";
+import { Logo } from "./Logo";
 
-export function Logo() {
-  return (
-    <div className="flex items-center gap-2.5">
-      <motion.div initial={{ rotate: -20, scale: 0.6, opacity: 0 }} animate={{ rotate: 0, scale: 1, opacity: 1 }}
-        transition={{ type: "spring", stiffness: 260, damping: 16 }}
-        className="relative grid h-9 w-9 place-items-center rounded-xl bg-[#121319]">
-        <svg viewBox="0 0 64 64" className="h-6 w-6"><path d="M10 44 L26 28 L34 36 L54 16" fill="none" stroke="#C8EE55" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" /></svg>
-        <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-lime" />
-        <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-lime animate-ping2" />
-      </motion.div>
-      <span className="text-[19px] font-extrabold tracking-tight">{PRODUCT}</span>
-    </div>
-  );
-}
-
-export function Navbar({ feed, latency, engineUp, alerts, onAlerts, onSettings }: {
-  feed: string; latency: number; engineUp: boolean; alerts: boolean; onAlerts: () => void; onSettings: () => void;
+export function Navbar({ feed, latency, engineUp, alerts, onAlerts, onSettings, me }: {
+  feed: string; latency: number; engineUp: boolean; alerts: boolean; onAlerts: () => void; onSettings: () => void; me: Me | null;
 }) {
+  const logout = async () => { await send("/api/auth/logout", "POST").catch(() => undefined); window.location.replace("/login/"); };
   return (
     <motion.header initial={{ y: -40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
       className="sticky top-3 z-40 mx-auto mt-3 flex w-[calc(100%-24px)] max-w-[1400px] items-center justify-between gap-3 rounded-full border border-line bg-card/85 px-4 py-2.5 shadow-card backdrop-blur-xl sm:px-5">
-      <Logo />
-      <nav className="hidden items-center gap-6 text-[15px] font-medium text-body lg:flex">
-        {["Markets", "Chart", "Signals", "Positions", "Performance"].map((n) => (
+      <a href="/" aria-label="KorouX home"><Logo height={26} /></a>
+      <nav className="hidden items-center gap-6 text-[15px] font-medium text-body xl:flex">
+        {["Markets", "Chart", "Signals", "Positions", "Learn"].map((n) => (
           <a key={n} href={`#${n.toLowerCase()}`} className="transition-colors hover:text-ink">{n}</a>
         ))}
       </nav>
@@ -40,6 +28,12 @@ export function Navbar({ feed, latency, engineUp, alerts, onAlerts, onSettings }
           <span className="text-muted">|</span>
           <span className={engineUp ? "text-gain" : "text-loss"}>{engineUp ? "ENGINE ON" : "ENGINE OFF"}</span>
         </div>
+        {me?.role === "super_admin" && (
+          <a href="/admin/" aria-label="Admin" title="Admin" className="grid h-10 w-10 place-items-center rounded-full bg-soft transition hover:scale-105"><ShieldCheck size={18} /></a>
+        )}
+        <button onClick={logout} aria-label="Sign out" title={me ? `Sign out ${me.username}` : "Sign out"} className="grid h-10 w-10 place-items-center rounded-full bg-soft transition hover:scale-105 active:scale-95">
+          <LogOut size={17} />
+        </button>
         <button onClick={onSettings} aria-label="Settings" className="grid h-10 w-10 place-items-center rounded-full bg-soft transition hover:scale-105 active:scale-95">
           <Settings2 size={18} />
         </button>
