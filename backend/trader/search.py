@@ -49,10 +49,12 @@ class Spec:
     vol_target: float | None = None
     delay_bars: int = 0                 # act this many bars after the signal (manual execution lag)
     cost_mult: float = 1.0              # stress test: multiply fees and slippage
+    asset_weights: dict = field(default_factory=dict)  # optional per-asset size multiplier
 
     def weight(self, asset: str) -> float:
         n_crypto = sum(INSTRUMENTS[a].group == "crypto" for a in self.assets)
-        return self.crypto_budget / n_crypto if INSTRUMENTS[asset].group == "crypto" else 1.0
+        base = self.crypto_budget / n_crypto if INSTRUMENTS[asset].group == "crypto" else 1.0
+        return base * self.asset_weights.get(asset, 1.0)
 
 
 _cache: dict = {}
