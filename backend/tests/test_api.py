@@ -88,3 +88,19 @@ def test_websocket_requires_session():
             assert ws.receive_json()["type"] == "hello"
             api.log.emit("test", "hello from test")
             assert ws.receive_json()["event"]["message"] == "hello from test"
+
+
+def test_chart_warming_up_and_unknown_asset():
+    with TestClient(api.app) as c:
+        _login(c)
+        api.engine.charts = {}
+        assert c.get("/api/chart/DOGE").status_code == 404
+        assert c.get("/api/chart/BTC").status_code == 503
+
+
+def test_backup_command(tmp_path):
+    import sqlite3
+    from trader.live import admin
+    out = tmp_path / "b.db"
+    admin.main(["backup", str(out)])
+    assert sqlite3.connect(out).execute("SELECT count(*) FROM users").fetchone()[0] >= 1

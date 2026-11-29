@@ -2,7 +2,9 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+import os
+
+DATA_DIR = Path(os.environ.get("KX_DATA_DIR") or Path(__file__).resolve().parent.parent / "data")
 REPORTS_DIR = Path(__file__).resolve().parent.parent.parent / "reports"
 
 

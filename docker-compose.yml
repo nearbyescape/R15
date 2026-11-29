@@ -1,0 +1,45 @@
+# KorouX on a Docker VPS:  docker compose up -d --build
+# Needs a .env file next to this one (copy .env.example).
+services:
+  app:
+    build: .
+    image: koroux/app:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      KX_DATA_DIR: /data
+      KX_SECURE_COOKIE: "1"
+      KX_ORIGINS: https://${KX_DOMAIN}
+    volumes:
+      - koroux-data:/data
+    expose:
+      - "8000"                   # only reachable by Caddy on the internal network
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  caddy:
+    image: caddy:2.8.4-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      KX_DOMAIN: ${KX_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+volumes:
+  koroux-data:
+  caddy-data:
+  caddy-config:

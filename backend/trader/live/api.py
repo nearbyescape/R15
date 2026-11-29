@@ -167,7 +167,9 @@ def super_admin(user: dict = Depends(current_user)) -> dict:
 
 
 def _ip(request: Request) -> str:
-    return request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0].strip()
+    """Client address. Behind the reverse proxy uvicorn runs with --proxy-headers, which resolves the real
+    client from X-Forwarded-For set by the trusted proxy; the raw header is never trusted here (spoofable)."""
+    return request.client.host if request.client else "?"
 
 
 # --------------------------------------------------------------------------------- public endpoints
@@ -282,8 +284,10 @@ def performance(user: dict = Depends(current_user)):
 @app.get("/api/chart/{asset}")
 def chart(asset: str, user: dict = Depends(current_user)):
     asset = asset.upper()
-    if asset not in engine.charts:
+    if asset not in SYMBOLS:
         raise HTTPException(404, f"unknown asset {asset}")
+    if asset not in engine.charts:
+        raise HTTPException(503, "The engine is still running its first cycle. Charts appear in a moment.")
     k = user_scale(user["username"])
     c = engine.charts[asset]
     return {**c, "positions": [scaled(p, k) for p in c["positions"]], "orders": [scaled(o, k) for o in c["orders"]]}

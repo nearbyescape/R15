@@ -27,7 +27,12 @@ size is set by a fixed risk per trade, implied volatility (Deribit DVOL, CBOE GV
 volatility target, with caps on total risk and leverage. Entries are limit orders. Trades are held until the
 stop is hit. See `docs/PLAN.md` and `reports/` for the evidence, including what was tried and rejected.
 
-## Run it
+## Production
+KorouX runs on a Docker VPS at **https://koroux.chaliyaboy.com**: `docker compose up -d --build` starts the
+app and a Caddy reverse proxy with automatic HTTPS. The full step-by-step guide (DNS, VPS region, firewall,
+super admin, backups, updates) is in **[docs/DEPLOY.md](docs/DEPLOY.md)**.
+
+## Run it locally
 
 ### 1. Backend (API + live engine)
 ```bash
@@ -55,7 +60,8 @@ For live-reload development: `NEXT_PUBLIC_API_URL=http://localhost:8000 npm run 
 ### 3. Mobile app
 ```bash
 cd mobile && npm ci
-EXPO_PUBLIC_API_URL=http://<server-ip>:8000 npx expo start     # scan the QR code with Expo Go
+npx expo start                     # uses https://koroux.chaliyaboy.com by default
+EXPO_PUBLIC_API_URL=http://<lan-ip>:8000 npx expo start         # or point it at a local backend
 ```
 - **Push notifications** need a development or store build and an Expo project ID:
   `npx eas init` writes it to `app.json` (`extra.eas.projectId`), then `npx eas build`.

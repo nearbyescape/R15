@@ -2,7 +2,7 @@ import Constants from "expo-constants";
 
 export const PRODUCT = "KorouX";
 /** Backend URL: EXPO_PUBLIC_API_URL wins, then app.json extra.apiUrl. Use your LAN IP on a phone. */
-export const API_URL = (process.env.EXPO_PUBLIC_API_URL || (Constants.expoConfig?.extra as any)?.apiUrl || "http://localhost:8000").replace(/\/$/, "");
+export const API_URL = (process.env.EXPO_PUBLIC_API_URL || (Constants.expoConfig?.extra as any)?.apiUrl || "https://koroux.chaliyaboy.com").replace(/\/$/, "");
 export const WS_URL = API_URL.replace(/^http/, "ws") + "/ws";
 export const BINANCE_WS = "wss://fstream.binance.com/stream";
 export const ASSETS = ["BTC", "ETH", "GOLD", "SILVER"] as const;
