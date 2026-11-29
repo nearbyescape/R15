@@ -185,3 +185,22 @@ def test_delay_shifts_signals_one_bar():
     late = _signals(Spec("b", ["BTC"], real_funding=False, delay_bars=1), "BTC",
                     {"n_entry": 20, "ema_filter": 50, "atr_stop": 3.0}, df)
     assert (late.entry.iloc[1:].to_numpy() == base.entry.iloc[:-1].to_numpy()).all()
+
+
+def test_daily_sleeve_executes_next_open_no_lookahead():
+    from trader import sleeves
+    idx = pd.date_range("2024-01-01", periods=6, freq="1D", tz="UTC")
+    df = pd.DataFrame({"open": [100, 100, 110, 121, 121, 121], "high": 130, "low": 90,
+                       "close": [100, 110, 121, 121, 121, 121], "volume": 1.0}, index=idx)
+    sig = pd.Series([0, 1, 0, 0, 0, 0], index=idx, dtype=float)   # decided at day-1 close
+    sleeves.SLIP["TEST"] = 0.0
+    orig = sleeves.daily_funding_long, sleeves.daily_funding_short
+    sleeves.daily_funding_long = sleeves.daily_funding_short = lambda a, i: pd.Series(0.0, index=i)
+    try:
+        r = sleeves.run_daily("TEST", sig, df)
+    finally:
+        sleeves.daily_funding_long, sleeves.daily_funding_short = orig
+    # held on day 2 only: earns open(day2)->open(day3) = 110 -> 121, not the day-1 close move
+    assert r.iloc[1] == 0.0
+    assert r.iloc[2] == pytest.approx(0.10 - 0.0005)
+    assert r.iloc[3] == pytest.approx(-0.0005)                       # exit cost

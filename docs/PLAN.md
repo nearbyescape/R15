@@ -131,3 +131,36 @@ to come from live paper trading.
 
 **Real funding:** the backtester now uses Binance's actual historical funding rates (longs pay, shorts
 receive) instead of a flat charge.
+
+## Deep research + shortlist backtests (see `reports/Trading strategies BTC ETH gold silver.md`, `reports/sleeves-*.md`)
+Instruments are fixed to **BTC, ETH, Gold, Silver** (oil dropped at the user's request).
+
+- **Deep research:** four research tracks (crypto carry/funding, crypto price anomalies, gold/silver, volatility and
+  portfolio construction) produced a ranked shortlist of five literature-backed strategies, with parameters from
+  the sources.
+- **Untouched data:** crypto Aug 2017 - Dec 2019 (Binance spot) and metals Sep 2000 - Jul 2024 (COMEX daily) were
+  held back for this test.
+- **The existing trend strategy on untouched 2017-2019 crypto: Sharpe 1.78, CAGR 21%, max DD -5%.** This is the
+  strongest independent confirmation so far.
+
+| Candidate | Verdict |
+|---|---|
+| Slow trend (60-360 day breakouts, crypto) | Rejected (close): flat in 2024-26 and lowers the untouched-period Sharpe |
+| 12-month trend on metals | Rejected: weak or negative on 2000-2024 |
+| **Funding carry (long spot / short perp when funding > 1 bp, exit < 0.5 bp)** | **Kept as an overlay on idle capital (0.5x notional).** Profitable in every period, about 0 correlation with trend; pays mostly in euphoric markets (2021: +31%), idle in 2025-26 |
+| Long after extreme negative funding | Rejected: fails its ETH out-of-sample check |
+| Buy the 10-day low | Rejected: negative on untouched data |
+| Gold/silver ratio mean reversion | Rejected: negative |
+
+**Final strategy for Phase 3:** the 4h trend ensemble on BTC/ETH/Gold/Silver with a volatility target, plus the
+BTC/ETH funding-carry overlay. The deflated Sharpe probability is about 84% over 84 portfolio-level variants.
+
+**Risk dial (trend + carry, backtest):**
+
+| Vol target | CAGR 2024-26 | Max DD 2024-26 | CAGR 2020-23 | Max DD 2020-23 |
+|---|---|---|---|---|
+| 10% | 13% | -8% | 21% | -17% |
+| 15% | 20% | -12% | 28% | -24% |
+| 20% | 26% | -17% | 36% | -27% |
+
+The research evidence suggests planning on roughly half the backtested Sharpe live.

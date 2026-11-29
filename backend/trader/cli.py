@@ -32,6 +32,7 @@ def main():
     sub.add_parser("research", help="walk-forward study of every instrument x strategy")
     sub.add_parser("phase2", help="multi-asset trend portfolio study with holdout")
     sub.add_parser("search", help="strategy search with trial log and deflated Sharpe")
+    sub.add_parser("sleeves", help="backtest the deep-research shortlist and combinations")
     a = ap.parse_args()
 
     if a.cmd == "download":
@@ -59,3 +60,6 @@ def main():
     elif a.cmd == "search":
         from trader.search import search_report
         print(f"Report: {search_report(REPORTS_DIR / f'search-{date.today().isoformat()}.md')}")
+    elif a.cmd == "sleeves":
+        from trader.sleeves import sleeves_report
+        print(f"Report: {sleeves_report(REPORTS_DIR / f'sleeves-{date.today().isoformat()}.md')}")
