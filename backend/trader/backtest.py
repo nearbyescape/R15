@@ -42,6 +42,9 @@ class Risk:
     max_open_risk: float = INF
     max_group_risk: float = INF
     max_total_leverage: float = INF
+    # Volatility targeting: scale new positions by target / realised 60-day portfolio volatility
+    # (annualised), clipped to [0.5, 2]. None = off.
+    vol_target: float | None = None
 
 
 @dataclass
@@ -60,6 +63,25 @@ class Account:
         self.cash = risk.equity
         self.books: list[Book] = []
         self.trades: list[tuple] = []
+        self.daily_eq: list[float] = []
+        self._day = None
+        self._mult = 1.0
+
+    def snapshot(self, ts: pd.Timestamp, equity: float) -> None:
+        """Record end-of-day equity and refresh the volatility-targeting multiplier once a day."""
+        day = ts.normalize()
+        if self._day is None or day != self._day:
+            self.daily_eq.append(equity)
+            self._day = day
+            if self.risk.vol_target and len(self.daily_eq) > 61:
+                e = np.asarray(self.daily_eq[-61:])
+                vol = np.std(e[1:] / e[:-1] - 1) * np.sqrt(365)
+                self._mult = float(np.clip(self.risk.vol_target / vol, 0.5, 2.0)) if vol > 0 else 2.0
+        else:
+            self.daily_eq[-1] = equity
+
+    def risk_multiplier(self) -> float:
+        return self._mult
 
     def equity(self) -> float:
         return self.cash + sum(b.open_pnl() for b in self.books)
@@ -85,7 +107,8 @@ class Book:
     """One strategy's signals on one instrument, with its own position state."""
 
     def __init__(self, df: pd.DataFrame, sig: pd.DataFrame, costs: Costs = Costs(), *,
-                 weight: float = 1.0, max_bars: int = 0, label: str = "", group: str | None = None):
+                 weight: float = 1.0, max_bars: int = 0, label: str = "", group: str | None = None,
+                 funding: pd.Series | None = None):
         self.o, self.h, self.l, self.c = (df[k].to_numpy(float) for k in ("open", "high", "low", "close"))
         self.entry = sig["entry"].to_numpy(int)
         self.ex_l = sig["exit_long"].to_numpy(bool)
@@ -98,6 +121,14 @@ class Book:
         self.slip = costs.slippage_bps / 1e4
         bar_hours = (pd.Series(self.t).diff().median().total_seconds() / 3600) if len(df) > 1 else 1
         self.fund_per_bar = costs.funding_8h * bar_hours / 8
+        # Real funding (optional): rate settled within each bar; longs pay positive rates, shorts receive.
+        self.fund_rate = None
+        if funding is not None:
+            step = pd.Series(self.t).diff().median()
+            per_bar = funding.groupby(funding.index.floor(step)).sum()
+            rate = per_bar.reindex(self.t).fillna(0.0)
+            rate[self.t > funding.index[-1]] = np.nan          # archive lag -> flat assumption
+            self.fund_rate = rate.to_numpy(float)
         self.round_trip = 2 * (costs.fee + self.slip)
         self.pos = 0
         self.qty = self.px = self.stop = self.tgt = self.best = self.risk_amt = 0.0
@@ -153,7 +184,7 @@ class Book:
         eq = acct.equity()
         if eq <= 0:
             return
-        q = eq * r.risk_per_trade * self.weight / sd
+        q = eq * r.risk_per_trade * self.weight * acct.risk_multiplier() / sd
         q = min(q, eq * r.max_leverage / fill)
         q = acct.allowed_qty(self, q, sd, fill, eq)
         if q <= 0:
@@ -193,7 +224,10 @@ class Book:
                 self.best = min(self.best, l)
                 if np.isfinite(td):
                     self.stop = min(self.stop, self.best + td)
-            f = self.qty * c * self.fund_per_bar
+            if self.fund_rate is not None and not np.isnan(self.fund_rate[i]):
+                f = self.pos * self.qty * c * self.fund_rate[i]
+            else:
+                f = self.qty * c * self.fund_per_bar
             acct.cash -= f
             self.funding += f
         self.mark = c
@@ -239,6 +273,7 @@ def run_portfolio(books: list[Book], risk: Risk = Risk()) -> Result:
         for b, i in active:
             b.on_bar(i, acct)
         eq[k] = acct.equity()
+        acct.snapshot(idx[k], eq[k])
     for b in books:
         b.close_at_end(acct)
     eq[-1] = acct.cash

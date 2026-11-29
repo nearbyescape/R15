@@ -41,7 +41,8 @@ Binance blocks US IP addresses.
 |---|---|---|---|
 | 1 | Research engine: data, backtester with real costs, walk-forward validation | **Done** | Engine tested |
 | 2 | Strategy R&D: more strategies, portfolio combination, regime and session filters | **Done; gate not passed (see below)** | Portfolio out-of-sample Sharpe > 1, profit factor > 1.2, after costs and tax |
-| 3 | Live signal service: WebSocket feed, bar-close signals, Telegram alerts | | Signals match a backtest of the same period |
+| 2b | Strategy search: new ideas under a strict protocol (both periods, survivorship-free, deflated Sharpe) | **Done; final strategy chosen** | Beats Phase 2 in both periods |
+| 3 | Live signal service: WebSocket feed, bar-close signals, Telegram alerts | Next | Signals match a backtest of the same period |
 | 4 | Paper-trading log: track every signal as if taken, for 4–8 weeks | | Live results within the expected range of the backtest |
 | 5 | Web dashboard: signal feed, charts with levels, position-size calculator, trade journal, performance vs backtest | | |
 | 6 | Mobile app: push alerts, signal cards, journal, P&L | | |
@@ -98,3 +99,35 @@ What we learned:
 the chosen config at 0.5-1% risk for 2-3 months (Phase 4). Paper trading is the only remaining unbiased test.
 In parallel, look for genuinely new, uncorrelated return sources rather than re-tuning this one, e.g. more
 Binance markets or a funding-rate signal.
+
+## Strategy search findings (see `reports/search-*.md`)
+**Protocol:** only ideas with an economic reason; an idea is kept only if it beats the baseline in both periods
+separately (2020-2023 and Jul 2024-Nov 2026); every variant is logged (78 Sharpe estimates in total); the
+final pick is judged with the Deflated Sharpe Ratio.
+
+**Final strategy:** the Phase 2 trend ensemble on BTC, ETH, Gold and Silver plus a **10% volatility target**.
+Each day, new position sizes are scaled by 10% / the portfolio's realised 60-day volatility (0.5x-2x).
+
+| | Phase 2 pick | Final (vol 10%) | Final (vol 15%) |
+|---|---|---|---|
+| Sharpe 2020-23 / Jul 2024- | 1.04 / 0.89 | **1.21 / 0.99** | 1.17 / 1.04 |
+| CAGR Jul 2024- | 10.8% | **12.7%** | 16.3% |
+| Max drawdown Jul 2024- | -10.3% | **-10.8%** | -12.9% |
+| Profit factor Jul 2024- | 1.46 | **1.59** | 1.64 |
+
+Every calendar year from 2020 to 2026 was positive. Deflated Sharpe: about a 76% probability the edge is
+real after 78 variants (the usual bar for certainty is 95%; paper trading should settle the rest).
+
+**Rejected, with reasons:**
+- **TradFi markets (S&P 500, Nasdaq, Brent, NatGas):** equity indices lose with 4h breakouts; the energy
+  proxy data is unreliable.
+- **More crypto coins:** looked like the biggest win (Sharpe 1.35 / 1.25), but with coins picked by what was
+  known at the time, it fell to 0.77 / 0.88. The gain was hindsight. This was the most important check.
+- **Funding crowding filter and multi-speed trend:** each improved only one period.
+
+**Why the search stops here:** each extra variant raises the Sharpe that luck alone can produce (now 0.55),
+so further backtest tuning would make the result less trustworthy, not more. The next real evidence has
+to come from live paper trading.
+
+**Real funding:** the backtester now uses Binance's actual historical funding rates (longs pay, shorts
+receive) instead of a flat charge.

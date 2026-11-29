@@ -143,3 +143,45 @@ def test_cme_session_mask():
     idx = pd.DatetimeIndex(["2026-11-27 20:00", "2026-11-27 21:00", "2026-11-28 12:00",
                             "2026-11-29 22:00", "2026-11-29 23:00", "2026-11-30 10:00"], tz="UTC")
     assert list(cme_open(idx)) == [True, False, False, False, True, True]  # Fri, Fri close, Sat, Sun, Sun open, Mon
+
+
+def test_real_funding_long_pays_short_receives():
+    df = bars([(100, 100, 100, 100)] * 4)
+    funding = pd.Series([0.001] * 4, index=df.index)                # 0.1% settled every bar
+    for side, sign in ((1, -1), (-1, 1)):
+        res = bt.run_portfolio([bt.Book(df, signals(df, [side, 0, 0, 0]), NO_COST, funding=funding)])
+        tr = res.trades.iloc[0]
+        assert np.sign(-tr.funding) == sign and tr.pnl == pytest.approx(-tr.funding)
+
+
+def test_deflated_sharpe_penalises_many_trials():
+    from trader.metrics import deflated_sharpe
+    rng = np.random.default_rng(3)
+    r = pd.Series(rng.normal(0.0005, 0.01, 900))
+    few = deflated_sharpe(r, [0.8, 0.9])["dsr_probability"]
+    many = deflated_sharpe(r, list(rng.normal(0.5, 0.4, 200)))["dsr_probability"]
+    assert many < few
+
+
+def test_vol_target_multiplier_clips_and_scales():
+    acct = bt.Account(bt.Risk(vol_target=0.10))
+    days = pd.date_range("2024-01-01", periods=70, freq="1D", tz="UTC")
+    eq = 10_000.0
+    for k, d in enumerate(days):                       # +-5% daily swings = very high volatility
+        eq *= 1.05 if k % 2 else 0.95
+        acct.snapshot(d, eq)
+    assert acct.risk_multiplier() == pytest.approx(0.5)  # clipped at the minimum
+    calm = bt.Account(bt.Risk(vol_target=0.10))
+    for k, d in enumerate(days):                       # tiny swings = low volatility
+        calm.snapshot(d, 10_000 * (1.0005 if k % 2 else 1.0))
+    assert calm.risk_multiplier() == pytest.approx(2.0)  # clipped at the maximum
+
+
+def test_delay_shifts_signals_one_bar():
+    from trader.search import Spec, _signals
+    df = _rand_df(5, 400)
+    base = _signals(Spec("a", ["BTC"], real_funding=False), "BTC",
+                    {"n_entry": 20, "ema_filter": 50, "atr_stop": 3.0}, df)
+    late = _signals(Spec("b", ["BTC"], real_funding=False, delay_bars=1), "BTC",
+                    {"n_entry": 20, "ema_filter": 50, "atr_stop": 3.0}, df)
+    assert (late.entry.iloc[1:].to_numpy() == base.entry.iloc[:-1].to_numpy()).all()

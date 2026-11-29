@@ -31,6 +31,7 @@ def main():
     b.add_argument("--param", "-p", action="append", help="override, e.g. -p n_entry=55")
     sub.add_parser("research", help="walk-forward study of every instrument x strategy")
     sub.add_parser("phase2", help="multi-asset trend portfolio study with holdout")
+    sub.add_parser("search", help="strategy search with trial log and deflated Sharpe")
     a = ap.parse_args()
 
     if a.cmd == "download":
@@ -55,3 +56,6 @@ def main():
     elif a.cmd == "phase2":
         from trader.portfolio import phase2_report
         print(f"Report: {phase2_report(REPORTS_DIR / f'phase2-{date.today().isoformat()}.md')}")
+    elif a.cmd == "search":
+        from trader.search import search_report
+        print(f"Report: {search_report(REPORTS_DIR / f'search-{date.today().isoformat()}.md')}")

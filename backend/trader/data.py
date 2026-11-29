@@ -178,3 +178,31 @@ def download_all(instruments: list[str] | None = None, log=print) -> None:
             dy = download_yahoo(inst.yahoo_proxy, "1h")
             log(f"{key:6s} yahoo   {inst.yahoo_proxy:8s} 1h   {len(dy):>7d} bars  "
                 f"{dy.index[0]:%Y-%m-%d} -> {dy.index[-1]:%Y-%m-%d %H:%M}")
+
+
+def download_funding(symbol: str) -> pd.Series:
+    """Binance USD-M funding-rate history (one value per 8h settlement) from the public archive."""
+    prefix = f"data/futures/um/monthly/fundingRate/{symbol}/"
+    r = _session.get(S3_LIST, params={"delimiter": "/", "prefix": prefix}, timeout=60)
+    r.raise_for_status()
+    frames = []
+    for key in sorted(re.findall(r"<Key>([^<]+\.zip)</Key>", r.text)):
+        z = _session.get(f"{ARCHIVE}/{key}", timeout=60)
+        z.raise_for_status()
+        with zipfile.ZipFile(io.BytesIO(z.content)) as zf:
+            df = pd.read_csv(zf.open(zf.namelist()[0]))
+        frames.append(df)
+    df = pd.concat(frames)
+    out = pd.Series(pd.to_numeric(df["last_funding_rate"]).values,
+                    index=pd.to_datetime(pd.to_numeric(df["calc_time"]), unit="ms", utc=True),
+                    name="funding")
+    out = out[~out.index.duplicated()].sort_index()
+    path = DATA_DIR / "binance" / f"{symbol}-funding.parquet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out.to_frame().to_parquet(path)
+    return out
+
+
+def load_funding(instrument: str) -> pd.Series:
+    sym = INSTRUMENTS[instrument].binance_symbol
+    return pd.read_parquet(DATA_DIR / "binance" / f"{sym}-funding.parquet")["funding"]

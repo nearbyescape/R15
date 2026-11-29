@@ -33,3 +33,31 @@ def summarize(res: Result) -> dict:
         # rough estimate (tax on gross winners vs. starting equity), floored at total loss
         "after_india_tax_pct": max(100 * (total - tax / start), -100.0),
     }
+
+
+def daily_returns(equity: pd.Series) -> pd.Series:
+    return equity.resample("1D").last().dropna().pct_change().dropna()
+
+
+def deflated_sharpe(returns: pd.Series, trial_sharpes: list[float]) -> dict:
+    """Deflated Sharpe Ratio (Bailey & Lopez de Prado, 2014).
+
+    Probability that the true Sharpe is above zero after accounting for how many variants were
+    tried (and how much their Sharpes varied), plus the skew/fat tails of the returns.
+    Sharpes are daily (non-annualised) inside the formula."""
+    from math import e, sqrt
+    from statistics import NormalDist
+    nd = NormalDist()
+    r = returns.dropna()
+    T = len(r)
+    sr = r.mean() / r.std()
+    skew = float(((r - r.mean()) ** 3).mean() / r.std() ** 3)
+    kurt = float(((r - r.mean()) ** 4).mean() / r.std() ** 4)
+    trials = np.asarray(trial_sharpes, float) / np.sqrt(365)        # annualised -> daily
+    N = max(len(trials), 1)
+    var = float(trials.var(ddof=1)) if N > 1 else 0.0
+    g = 0.5772156649
+    sr0 = sqrt(var) * ((1 - g) * nd.inv_cdf(1 - 1 / N) + g * nd.inv_cdf(1 - 1 / (N * e))) if N > 1 else 0.0
+    z = (sr - sr0) * sqrt(T - 1) / sqrt(1 - skew * sr + (kurt - 1) / 4 * sr ** 2)
+    return {"sharpe": float(sr * np.sqrt(365)), "trials": N,
+            "sharpe_needed_by_luck": float(sr0 * np.sqrt(365)), "dsr_probability": nd.cdf(z)}
