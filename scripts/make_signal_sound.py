@@ -1,4 +1,4 @@
-"""Synthesise TrendPilot's signature notification sound (assets/sounds/signal.wav).
+"""Synthesise KorouX's signature notification sound (assets/sounds/signal.wav).
 
 A rising three-note bell motif (G5 -> D6 -> G6) with inharmonic bell partials, a soft shimmer and a
 fast attack, about 1.2 s long: short enough for iOS/Android notification limits, distinctive enough to

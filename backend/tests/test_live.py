@@ -18,13 +18,13 @@ def _pos(label, stop, side="LONG"):
     a, n = label.split(":")
     return {"label": label, "asset": a, "symbol": a + "USDT", "sleeve": int(n), "side": side, "entry": 100.0,
             "stop": stop, "mark": 105.0, "qty": 1.0, "notional": 105.0, "pnl": 5.0, "r": 1.0, "opened": 0,
-            "bars_held": 3}
+            "bars_held": 3, "hold_median_h": 64.0, "hold_p90_h": 200.0}
 
 
 def _order(label, price=100.0):
     a, n = label.split(":")
     return {"label": label, "asset": a, "symbol": a + "USDT", "sleeve": int(n), "side": "LONG", "price": price,
-            "stop": 95.0, "qty": 1.0, "notional": price, "risk_usdt": 5.0, "stop_pct": 5.0}
+            "stop": 95.0, "qty": 1.0, "notional": price, "risk_usdt": 5.0, "stop_pct": 5.0, "expires": 1_800_000_000}
 
 
 def test_diff_emits_orders_fills_stop_moves_and_closes():
@@ -59,3 +59,11 @@ def test_store_settings_and_tokens():
     assert st.tokens() == ["ExponentPushToken[abc]"]
     st.disable_token("ExponentPushToken[abc]")
     assert st.tokens() == []
+
+
+def test_holding_stats_per_sleeve():
+    trades = pd.DataFrame({"label": ["BTC:20"] * 6 + ["ETH:100"] * 5, "bars": [3, 5, 6, 9, 12, 30] + [20, 25, 30, 40, 60]})
+    h = Engine._holding_stats(trades)
+    assert h[20]["median"] == 7.5 * 4 and h[20]["count"] == 6
+    assert h[100]["median"] == 30 * 4 and h[100]["p90"] > h[100]["median"]
+    assert h["all"]["count"] == 11

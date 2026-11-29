@@ -1,21 +1,29 @@
-"""HTTP + WebSocket API for the web and mobile apps.
+"""KorouX HTTP + WebSocket API (private: super admin and invited users only).
 
-Run:  uvicorn trader.live.api:app --host 0.0.0.0 --port 8000   (from backend/)
-Env:  TP_SCHEDULER=0 disables the 4h scheduler (tests), TP_DB=path overrides the database file,
-      TP_ORIGINS=comma-separated CORS origins (default: *).
+Run:   uvicorn trader.live.api:app --host 0.0.0.0 --port 8000      (from backend/)
+First: python -m trader.live.admin create-superadmin <user-id>     (or set KX_ADMIN_USER / KX_ADMIN_PASSWORD)
+
+Env:   KX_SCHEDULER=0 disables the 4h scheduler (tests) · KX_DB=path overrides the database file
+       KX_ORIGINS=comma-separated browser origins allowed to call the API with cookies (dev: http://localhost:3000)
+       KX_SECURE_COOKIE=1 marks the session cookie Secure (set this behind HTTPS)
+       KX_WEB_DIR=path to the built web app (default ../web/out); served at / when present, so web and API
+       share one origin in production.
 """
 from __future__ import annotations
 
 import asyncio
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from trader.live.activity import ActivityLog, now_ms
+from trader.live.auth import COOKIE, SESSION_SECONDS, Auth, AuthError, Captcha, RateLimiter
 from trader.live.engine import Engine
 from trader.live.provider import MarketData
 from trader.live.push import ExpoPush
@@ -23,29 +31,64 @@ from trader.live.store import Store
 from trader.live.system import ASSETS, BAR_HOURS, DISPLAY, LOOKBACKS, PRODUCT_NAME, RISK_LEVELS, SYMBOLS
 
 log = ActivityLog()
-store = Store(os.environ.get("TP_DB"))
-push = ExpoPush(store, log)
+store = Store(os.environ.get("KX_DB"))
+auth = Auth(store)
+captcha = Captcha()
+limiter = RateLimiter()
+SIZE_FIELDS = ("qty", "notional", "risk_usdt", "pnl", "risk_to_stop")
+
+
+def user_scale(username: str | None) -> float:
+    paper = (engine.state or {}).get("equity_paper") or 0
+    u = auth.user(username) if username else None
+    return (u["equity"] / paper) if (u and paper) else 1.0
+
+
+def scaled(obj: dict, k: float) -> dict:
+    return {key: (v * k if key in SIZE_FIELDS and isinstance(v, (int, float)) else v) for key, v in obj.items()}
+
+
+def push_sizer(username: str | None, ev: dict) -> str:
+    if ev.get("type") != "ORDER" or "qty" not in ev:
+        return ""
+    k = user_scale(username)
+    return f"size {ev['qty'] * k:.4f} · risk {ev.get('risk_usdt', 0) * k:,.2f} USDT"
+
+
+push = ExpoPush(store, log, sizer=push_sizer)
 engine = Engine(store, log, MarketData(log), notifier=push.send)
 
 
+def bootstrap_admin() -> None:
+    u, p = os.environ.get("KX_ADMIN_USER"), os.environ.get("KX_ADMIN_PASSWORD")
+    if u and p and not auth.has_super_admin():
+        auth.create_user(u, p, "super_admin")
+        log.emit("auth", f"super admin '{u}' created from environment")
+
+
+bootstrap_admin()
+
+
+# --------------------------------------------------------------------------------- websocket hub
 class Hub:
-    """Fan-out of activity, signals and cycle summaries to every connected WebSocket."""
+    """Fans activity, signals and cycle summaries out to every authenticated WebSocket."""
 
     def __init__(self):
-        self.clients: set[WebSocket] = set()
+        self.clients: dict[WebSocket, str] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
 
-    def publish(self, msg: dict) -> None:
+    def publish(self, msg: dict, per_user=None) -> None:
         if self.loop is None:
             return
-        for ws in list(self.clients):
-            asyncio.run_coroutine_threadsafe(self._send(ws, msg), self.loop)
+        for ws, user in list(self.clients.items()):
+            out = per_user(user, msg) if per_user else msg
+            asyncio.run_coroutine_threadsafe(self._send(ws, out), self.loop)
 
     async def _send(self, ws: WebSocket, msg: dict):
         try:
             await ws.send_json(msg)
         except Exception:
-            self.clients.discard(ws)
+            self.clients.pop(ws, None)
 
 
 hub = Hub()
@@ -55,13 +98,13 @@ log.listeners.append(lambda ev: hub.publish({"type": "activity", "event": ev}))
 def run_cycle() -> list[dict]:
     events = engine.cycle()
     for e in events:
-        hub.publish({"type": "signal", "event": e})
+        hub.publish({"type": "signal", "event": e}, per_user=lambda u, m: {**m, "event": scaled(m["event"], user_scale(u))})
     hub.publish({"type": "cycle", "overview": engine.overview})
     return events
 
 
 async def scheduler():
-    """Run a cycle at start-up, then 20 s after every 4h bar close; heartbeat every 30 s."""
+    """A cycle at start-up, then 20 s after every 4h bar close; heartbeat every 30 s."""
     try:
         await asyncio.to_thread(run_cycle)
     except Exception as e:
@@ -85,67 +128,170 @@ async def scheduler():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     hub.loop = asyncio.get_running_loop()
-    task = asyncio.create_task(scheduler()) if os.environ.get("TP_SCHEDULER", "1") != "0" else None
+    task = asyncio.create_task(scheduler()) if os.environ.get("KX_SCHEDULER", "1") != "0" else None
     yield
     if task:
         task.cancel()
 
 
 app = FastAPI(title=f"{PRODUCT_NAME} API", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("TP_ORIGINS", "*").split(","),
-                   allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("KX_ORIGINS", "http://localhost:3000").split(","),
+                   allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
+# --------------------------------------------------------------------------------- auth helpers
+def _token(request: Request) -> str | None:
+    h = request.headers.get("authorization", "")
+    return h[7:] if h.lower().startswith("bearer ") else request.cookies.get(COOKIE)
+
+
+def _set_cookie(response: Response, token: str, request: Request) -> None:
+    secure = os.environ.get("KX_SECURE_COOKIE") == "1" or request.url.scheme == "https"
+    response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, httponly=True, samesite="lax", secure=secure, path="/")
+
+
+def current_user(request: Request, response: Response) -> dict:
+    token = _token(request)
+    user, renewed = auth.session_user(token)
+    if not user:
+        raise HTTPException(401, "Please sign in.")
+    if renewed and request.cookies.get(COOKIE) == token:
+        _set_cookie(response, token, request)
+    return user
+
+
+def super_admin(user: dict = Depends(current_user)) -> dict:
+    if user["role"] != "super_admin":
+        raise HTTPException(403, "Super admin only.")
+    return user
+
+
+def _ip(request: Request) -> str:
+    return request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0].strip()
+
+
+# --------------------------------------------------------------------------------- public endpoints
 @app.get("/api/health")
 def health():
-    return {"ok": True, "product": PRODUCT_NAME, "time": now_ms(), "source": engine.market.source}
+    return {"ok": True, "product": PRODUCT_NAME, "time": now_ms()}
+
+
+@app.get("/api/auth/captcha")
+def get_captcha():
+    return captcha.new()
+
+
+class Login(BaseModel):
+    username: str
+    password: str
+    captcha_id: str
+    captcha: str
+    ready: bool = False
+
+
+@app.post("/api/auth/login")
+def login(body: Login, request: Request, response: Response):
+    keys = (f"user:{body.username.lower()}", f"ip:{_ip(request)}")
+    if (wait := limiter.locked(*keys)) > 0:
+        raise HTTPException(429, f"Too many attempts. Try again in {wait // 60 + 1} minutes.")
+    if not body.ready:
+        raise HTTPException(400, "Please confirm you are ready for the trade.")
+    if not captcha.verify(body.captcha_id, body.captcha):
+        limiter.fail(*keys)
+        raise HTTPException(400, "The captcha didn't match. A new one has been loaded.")
+    user = auth.authenticate(body.username, body.password)
+    if not user:
+        limiter.fail(*keys)
+        raise HTTPException(401, "Wrong user ID or password.")
+    limiter.success(*keys)
+    token = auth.create_session(user["username"], request.headers.get("user-agent", ""))
+    _set_cookie(response, token, request)
+    log.emit("auth", f"{user['username']} signed in")
+    return {"user": user, "token": token, "expires_in": SESSION_SECONDS}
+
+
+class Join(BaseModel):
+    code: str
+    username: str
+    password: str = Field(min_length=8)
+    captcha_id: str
+    captcha: str
+
+
+@app.post("/api/auth/join")
+def join(body: Join, request: Request):
+    keys = (f"ip:{_ip(request)}",)
+    if (wait := limiter.locked(*keys)) > 0:
+        raise HTTPException(429, f"Too many attempts. Try again in {wait // 60 + 1} minutes.")
+    if not captcha.verify(body.captcha_id, body.captcha):
+        limiter.fail(*keys)
+        raise HTTPException(400, "The captcha didn't match. A new one has been loaded.")
+    try:
+        u = auth.redeem_invite(body.code, body.username, body.password)
+    except AuthError as e:
+        limiter.fail(*keys)
+        raise HTTPException(400, str(e))
+    log.emit("auth", f"invited user '{u['username']}' joined (invited by {u['invited_by']})")
+    return {"ok": True, "username": u["username"]}
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request, response: Response):
+    if token := _token(request):
+        auth.revoke(token)
+    response.delete_cookie(COOKIE, path="/")
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------------- signed-in endpoints
+@app.get("/api/auth/me")
+def me(user: dict = Depends(current_user)):
+    return {**user, "scale": user_scale(user["username"])}
 
 
 @app.get("/api/meta")
-def meta():
+def meta(user: dict = Depends(current_user)):
     return {"product": PRODUCT_NAME, "assets": [{"asset": a, "symbol": SYMBOLS[a], "name": DISPLAY[a]} for a in ASSETS],
             "lookbacks": LOOKBACKS, "timeframe": f"{BAR_HOURS}h", "risk_levels": RISK_LEVELS}
 
 
 @app.get("/api/overview")
-def overview():
-    return engine.overview or {"settings": store.settings(), "markets": [], "source": engine.market.source}
+def overview(user: dict = Depends(current_user)):
+    ov = engine.overview or {"settings": store.settings(), "markets": []}
+    return {**ov, "settings": {**ov.get("settings", {}), "equity": user["equity"]}}
 
 
 @app.get("/api/signals")
-def signals(limit: int = 50):
-    return store.events(min(limit, 500))
+def signals(limit: int = 50, user: dict = Depends(current_user)):
+    k = user_scale(user["username"])
+    return [scaled(e, k) for e in store.events(min(limit, 500))]
 
 
 @app.get("/api/positions")
-def positions():
-    s = engine.state or {}
-    return {"positions": list(s.get("positions", {}).values()), "orders": list(s.get("pending", {}).values()),
-            "equity_paper": s.get("equity_paper"), "scale": s.get("scale")}
+def positions(user: dict = Depends(current_user)):
+    s, k = engine.state or {}, user_scale(user["username"])
+    return {"positions": [scaled(p, k) for p in s.get("positions", {}).values()],
+            "orders": [scaled(o, k) for o in s.get("pending", {}).values()], "equity": user["equity"]}
 
 
 @app.get("/api/performance")
-def performance():
+def performance(user: dict = Depends(current_user)):
     return engine.performance
 
 
 @app.get("/api/chart/{asset}")
-def chart(asset: str):
+def chart(asset: str, user: dict = Depends(current_user)):
     asset = asset.upper()
     if asset not in engine.charts:
         raise HTTPException(404, f"unknown asset {asset}")
-    return engine.charts[asset]
+    k = user_scale(user["username"])
+    c = engine.charts[asset]
+    return {**c, "positions": [scaled(p, k) for p in c["positions"]], "orders": [scaled(o, k) for o in c["orders"]]}
 
 
 @app.get("/api/activity")
-def activity(limit: int = 200):
+def activity(limit: int = 200, user: dict = Depends(current_user)):
     return log.recent(min(limit, 2000))
-
-
-@app.post("/api/engine/run")
-async def run_now():
-    events = await asyncio.to_thread(run_cycle)
-    return {"events": events}
 
 
 class Settings(BaseModel):
@@ -154,13 +300,18 @@ class Settings(BaseModel):
 
 
 @app.put("/api/settings")
-async def update_settings(s: Settings):
-    if s.risk_level is not None and s.risk_level not in RISK_LEVELS:
-        raise HTTPException(400, f"risk_level must be one of {list(RISK_LEVELS)}")
-    new = store.update_settings(equity=s.equity, risk_level=s.risk_level)
-    log.emit("settings", f"settings updated: equity {new['equity']:,.0f} USDT, risk level {new['risk_level']}")
-    asyncio.create_task(asyncio.to_thread(run_cycle))
-    return new
+async def update_settings(s: Settings, user: dict = Depends(current_user)):
+    if s.equity is not None:
+        auth.set_equity(user["username"], s.equity)
+    if s.risk_level is not None:
+        if user["role"] != "super_admin":
+            raise HTTPException(403, "Only the super admin can change the risk level.")
+        if s.risk_level not in RISK_LEVELS:
+            raise HTTPException(400, f"risk_level must be one of {list(RISK_LEVELS)}")
+        store.update_settings(risk_level=s.risk_level)
+        log.emit("settings", f"risk level set to {s.risk_level} by {user['username']}")
+        asyncio.create_task(asyncio.to_thread(run_cycle))
+    return {"equity": auth.user(user["username"])["equity"], **store.settings()}
 
 
 class Token(BaseModel):
@@ -169,40 +320,102 @@ class Token(BaseModel):
 
 
 @app.post("/api/push/register")
-def register(t: Token):
-    store.add_token(t.token, t.platform, now_ms())
-    log.emit("notify", f"device registered for notifications ({t.platform})")
+def register(t: Token, user: dict = Depends(current_user)):
+    store.add_token(t.token, t.platform, now_ms(), user["username"])
+    log.emit("notify", f"{user['username']} enabled notifications on {t.platform}")
     return {"ok": True}
 
 
 @app.delete("/api/push/register")
-def unregister(t: Token):
+def unregister(t: Token, user: dict = Depends(current_user)):
     store.disable_token(t.token)
-    log.emit("notify", f"device unregistered from notifications ({t.platform})")
     return {"ok": True}
 
 
 @app.post("/api/push/test")
-async def push_test():
-    """Sends a clearly marked test signal so users can hear the notification sound."""
+async def push_test(user: dict = Depends(current_user)):
     ev = {"ts": now_ms(), "type": "TEST", "asset": "BTC", "label": "TEST", "demo": True,
-          "title": "TrendPilot test alert", "body": "This is how a new signal will sound and look."}
+          "title": "KorouX test alert", "body": "This is how a new signal will sound and look."}
     hub.publish({"type": "signal", "event": ev})
     sent = await asyncio.to_thread(push.send, [ev])
     return {"ok": True, "sent": sent}
 
 
+@app.post("/api/engine/run")
+async def run_now(user: dict = Depends(super_admin)):
+    events = await asyncio.to_thread(run_cycle)
+    return {"events": len(events)}
+
+
+# --------------------------------------------------------------------------------- super admin
+class NewInvite(BaseModel):
+    days: int = Field(7, ge=1, le=30)
+    note: str = ""
+
+
+@app.post("/api/admin/invites")
+def new_invite(body: NewInvite, admin: dict = Depends(super_admin)):
+    inv = auth.create_invite(admin["username"], body.days, body.note)
+    log.emit("auth", f"invite created by {admin['username']} ({body.note or 'no note'})")
+    return inv
+
+
+@app.get("/api/admin/invites")
+def list_invites(admin: dict = Depends(super_admin)):
+    return auth.invites()
+
+
+@app.get("/api/admin/users")
+def list_users(admin: dict = Depends(super_admin)):
+    return auth.users()
+
+
+class NewUser(BaseModel):
+    username: str
+    password: str = Field(min_length=8)
+
+
+@app.post("/api/admin/users")
+def create_user(body: NewUser, admin: dict = Depends(super_admin)):
+    try:
+        return auth.create_user(body.username, body.password, "user", invited_by=admin["username"])
+    except AuthError as e:
+        raise HTTPException(400, str(e))
+
+
+class Active(BaseModel):
+    active: bool
+
+
+@app.put("/api/admin/users/{username}")
+def set_active(username: str, body: Active, admin: dict = Depends(super_admin)):
+    auth.set_active(username, body.active)
+    return auth.user(username)
+
+
+# --------------------------------------------------------------------------------- websocket
 @app.websocket("/ws")
 async def ws(websocket: WebSocket):
+    token = websocket.cookies.get(COOKIE) or websocket.query_params.get("token")
+    user, _ = auth.session_user(token)
     await websocket.accept()
-    hub.clients.add(websocket)
+    if not user:
+        await websocket.close(code=4401)
+        return
+    hub.clients[websocket] = user["username"]
     try:
-        await websocket.send_json({"type": "hello", "activity": log.recent(150), "overview": engine.overview})
+        await websocket.send_json({"type": "hello", "activity": log.recent(150), "overview": engine.overview,
+                                   "user": user["username"]})
         while True:
-            msg = await websocket.receive_text()
-            if msg == "ping":
+            if await websocket.receive_text() == "ping":
                 await websocket.send_json({"type": "pong", "ts": now_ms()})
     except WebSocketDisconnect:
         pass
     finally:
-        hub.clients.discard(websocket)
+        hub.clients.pop(websocket, None)
+
+
+# --------------------------------------------------------------------------------- web app (same origin)
+WEB_DIR = Path(os.environ.get("KX_WEB_DIR", Path(__file__).resolve().parents[3] / "web" / "out"))
+if WEB_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")

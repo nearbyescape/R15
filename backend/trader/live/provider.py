@@ -33,7 +33,7 @@ class MarketData:
     def __init__(self, log: ActivityLog, history_days: int = 700):
         self.log = log
         self.history_days = history_days
-        self.client = httpx.Client(timeout=10.0, headers={"User-Agent": "trendpilot/1.0"})
+        self.client = httpx.Client(timeout=10.0, headers={"User-Agent": "koroux/1.0"})
         self.source = "unknown"
         self._iv_at = 0.0
 

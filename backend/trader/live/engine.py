@@ -48,8 +48,7 @@ class Engine:
         with self._lock:
             t0 = time.perf_counter()
             settings = self.store.settings()
-            self.log.emit("cycle.start", f"cycle started (risk level {settings['risk_level']}, "
-                          f"equity {settings['equity']:,.0f} USDT)")
+            self.log.emit("cycle.start", f"cycle started (risk level {settings['risk_level']})")
             bars = self.market.all_bars()
             with self.log.step("iv.size", "implied-vol size multipliers") as s:
                 ivm = self.market.iv_multipliers()
@@ -90,11 +89,13 @@ class Engine:
             with self.log.step("orders", "order preview") as s:
                 pending = self._preview(books, acct)
                 s["message"] = f"order preview: {len(pending)} limit orders for the next bar"
-            scale = settings["equity"] / acct.equity()
-            positions = [self._position(b, scale) for b in books if b.pos]
+            scale = 1.0                                   # paper units; the API rescales to each user's capital
+            hold = self._holding_stats(res.trades)
+            nxt = _ts(pd.Timestamp.now(tz="UTC").floor(f"{BAR_HOURS}h") + pd.Timedelta(hours=BAR_HOURS))
+            positions = [{**self._position(b, scale), **self._guidance(b, hold, nxt)} for b in books if b.pos]
             new_state = {
                 "positions": {p["label"]: p for p in positions},
-                "pending": {p["label"]: self._order(p, scale) for p in pending},
+                "pending": {p["label"]: {**self._order(p, scale), "expires": nxt} for p in pending},
                 "last_bar": {a: _ts(bars[a].index[-1] + pd.Timedelta(hours=BAR_HOURS)) for a in bars},
                 "equity_paper": acct.equity(), "scale": scale,
             }
@@ -138,6 +139,32 @@ class Engine:
         return out
 
     @staticmethod
+    def _holding_stats(trades: pd.DataFrame) -> dict:
+        """Holding time (hours) per sleeve from the paper account's closed trades."""
+        out = {}
+        if trades.empty:
+            return out
+        n = trades.label.str.split(":").str[1].astype(int)
+        hours = trades.bars * BAR_HOURS
+        for k in sorted(set(n)) + ["all"]:
+            h = hours if k == "all" else hours[n == k]
+            if len(h) >= 5:
+                out[k] = {"median": float(h.median()), "p75": float(h.quantile(0.75)),
+                          "p90": float(h.quantile(0.9)), "count": int(len(h))}
+        return out
+
+    @staticmethod
+    def _guidance(b: bt.Book, hold: dict, next_close: int) -> dict:
+        n = int(b.label.split(":")[1])
+        h = hold.get(n) or hold.get("all") or {"median": 72.0, "p75": 120.0, "p90": 200.0, "count": 0}
+        opened = _ts(b.t[b.i_entry])
+        risk_now = b.qty * max(0.0, b.pos * (b.mark - b.stop))
+        return {"hold_median_h": h["median"], "hold_p75_h": h["p75"], "hold_p90_h": h["p90"], "hold_sample": h["count"],
+                "typical_exit": opened + int(h["median"] * 3600), "review_by": opened + int(h["p90"] * 3600),
+                "next_stop_update": next_close, "risk_to_stop": float(risk_now),
+                "locked_in": bool(b.pos * (b.stop - b.px) > 0)}
+
+    @staticmethod
     def _order(o: dict, scale: float) -> dict:
         qty = o["qty"] * scale
         notional = qty * o["price"]
@@ -167,15 +194,17 @@ class Engine:
             if first or label not in oldpend or abs(oldpend[label]["price"] - o["price"]) > 1e-9:
                 ev.append({"ts": ts, "type": "ORDER", "asset": o["asset"], "label": label, **o,
                            "title": f"{o['side']} {DISPLAY[o['asset']]} · limit {o['price']:,.2f}",
-                           "body": f"Stop {o['stop']:,.2f} ({o['stop_pct']:.2f}%) · Size {o['qty']:.4f} · "
-                                   f"Risk {o['risk_usdt']:,.2f} USDT · {o['sleeve']}-bar breakout"})
+                           "body": f"Stop {o['stop']:,.2f} ({o['stop_pct']:.2f}%) · {o['sleeve']}-bar "
+                                   f"{'breakout' if o['side'] == 'LONG' else 'breakdown'} · cancel if not filled by "
+                                   f"{pd.Timestamp(o['expires'], unit='s', tz='UTC'):%H:%M} UTC"})
         if first:
             return ev
         for label, p in newpos.items():
             if label not in oldpos:
                 ev.append({"ts": ts, "type": "FILLED", "asset": p["asset"], "label": label, **p,
                            "title": f"{p['side']} {DISPLAY[p['asset']]} filled at {p['entry']:,.2f}",
-                           "body": f"Stop {p['stop']:,.2f} · Size {p['qty']:.4f}"})
+                           "body": f"Stop {p['stop']:,.2f} · typical hold {p['hold_median_h'] / 24:.1f} days · "
+                                   f"keep until the stop is hit"})
             elif abs(oldpos[label]["stop"] - p["stop"]) > 1e-9 * max(1.0, abs(p["stop"])):
                 ev.append({"ts": ts, "type": "STOP_MOVE", "asset": p["asset"], "label": label, **p,
                            "prev_stop": oldpos[label]["stop"],

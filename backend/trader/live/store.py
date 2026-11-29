@@ -12,9 +12,10 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, type TEXT NOT NULL,
     asset TEXT, label TEXT, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS push_tokens (token TEXT PRIMARY KEY, platform TEXT, created INTEGER, enabled INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS push_tokens (token TEXT PRIMARY KEY, platform TEXT, created INTEGER, enabled INTEGER DEFAULT 1,
+    username TEXT);
 """
-DEFAULT_SETTINGS = {"equity": 10_000.0, "risk_level": "standard"}
+DEFAULT_SETTINGS = {"risk_level": "standard"}          # global (super admin); capital is per user
 
 
 class Store:
@@ -25,6 +26,10 @@ class Store:
         self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        try:                                              # migration from the first release
+            self.db.execute("ALTER TABLE push_tokens ADD COLUMN username TEXT")
+        except sqlite3.OperationalError:
+            pass
 
     # events ------------------------------------------------------------------------------
     def add_event(self, ev: dict) -> dict:
@@ -58,10 +63,11 @@ class Store:
         return s
 
     # push tokens ---------------------------------------------------------------------------
-    def add_token(self, token: str, platform: str, ts: int) -> None:
+    def add_token(self, token: str, platform: str, ts: int, username: str | None = None) -> None:
         with self._lock:
-            self.db.execute("INSERT INTO push_tokens (token, platform, created, enabled) VALUES (?,?,?,1) "
-                            "ON CONFLICT(token) DO UPDATE SET enabled=1, platform=excluded.platform", (token, platform, ts))
+            self.db.execute("INSERT INTO push_tokens (token, platform, created, enabled, username) VALUES (?,?,?,1,?) "
+                            "ON CONFLICT(token) DO UPDATE SET enabled=1, platform=excluded.platform, username=excluded.username",
+                            (token, platform, ts, username))
             self.db.commit()
 
     def disable_token(self, token: str) -> None:
@@ -71,3 +77,6 @@ class Store:
 
     def tokens(self) -> list[str]:
         return [r["token"] for r in self.db.execute("SELECT token FROM push_tokens WHERE enabled = 1")]
+
+    def tokens_by_user(self) -> list[tuple[str, str | None]]:
+        return [(r["token"], r["username"]) for r in self.db.execute("SELECT token, username FROM push_tokens WHERE enabled = 1")]

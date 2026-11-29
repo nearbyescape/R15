@@ -1,9 +1,12 @@
-"""Mobile push notifications through the Expo push service (works for iOS and Android builds).
+"""Mobile push notifications through the Expo push service (iOS and Android builds).
 
-Every message uses the app's signature sound (`signal.wav`, bundled in the mobile app) and the
-high-importance Android channel `signals` that the app creates with that sound.
+Every message uses KorouX's signature sound (`signal.wav`, bundled in the mobile app) and the
+high-importance Android channel `signals` that the app creates with that sound. Order sizes are
+added per user, scaled to that user's own trading capital.
 """
 from __future__ import annotations
+
+from typing import Callable
 
 import httpx
 
@@ -15,23 +18,23 @@ SOUND = "signal.wav"
 CHANNEL = "signals"
 
 
-def message(token: str, ev: dict) -> dict:
-    return {"to": token, "title": ev.get("title", "TrendPilot"), "body": ev.get("body", ""), "sound": SOUND,
-            "channelId": CHANNEL, "priority": "high",
-            "data": {"type": ev.get("type"), "id": ev.get("id"), "asset": ev.get("asset"), "label": ev.get("label")}}
+def message(token: str, ev: dict, extra: str = "") -> dict:
+    body = ev.get("body", "") + (f" · {extra}" if extra else "")
+    return {"to": token, "title": ev.get("title", "KorouX"), "body": body, "sound": SOUND, "channelId": CHANNEL,
+            "priority": "high", "data": {"type": ev.get("type"), "id": ev.get("id"), "asset": ev.get("asset"), "label": ev.get("label")}}
 
 
 class ExpoPush:
-    def __init__(self, store: Store, log: ActivityLog):
-        self.store, self.log = store, log
+    def __init__(self, store: Store, log: ActivityLog, sizer: Callable[[str | None, dict], str] | None = None):
+        self.store, self.log, self.sizer = store, log, sizer
         self.client = httpx.Client(timeout=10.0)
 
     def send(self, events: list[dict]) -> int:
-        tokens = self.store.tokens()
+        tokens = self.store.tokens_by_user()
         if not tokens:
             self.log.emit("notify", f"{len(events)} signal(s) ready; no devices have enabled notifications yet")
             return 0
-        msgs = [message(t, e) for e in events for t in tokens]
+        msgs = [message(t, e, self.sizer(u, e) if self.sizer else "") for e in events for t, u in tokens]
         sent = 0
         for i in range(0, len(msgs), 100):
             batch = msgs[i:i + 100]

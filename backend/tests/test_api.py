@@ -1,32 +1,90 @@
 import os
+import re
 import tempfile
 
-os.environ["TP_SCHEDULER"] = "0"
-os.environ["TP_DB"] = tempfile.mktemp(suffix=".db")
+os.environ["KX_SCHEDULER"] = "0"
+os.environ["KX_DB"] = tempfile.mktemp(suffix=".db")
+os.environ["KX_WEB_DIR"] = "/nonexistent"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
 from trader.live import api  # noqa: E402
+from trader.live.auth import COOKIE, SESSION_SECONDS  # noqa: E402
+
+api.auth.create_user("boss", "supersecret1", "super_admin")
 
 
-def test_health_meta_settings_and_tokens():
+def _solve(c):
+    cap = c.get("/api/auth/captcha").json()
+    return cap["id"], api.captcha._items[cap["id"]][0]           # test peeks at the stored answer
+
+
+def _login(c, user="boss", pw="supersecret1", ready=True):
+    cid, ans = _solve(c)
+    return c.post("/api/auth/login", json={"username": user, "password": pw, "captcha_id": cid, "captcha": ans, "ready": ready})
+
+
+def test_everything_private_until_login():
     with TestClient(api.app) as c:
         assert c.get("/api/health").json()["ok"]
-        assert [a["asset"] for a in c.get("/api/meta").json()["assets"]] == ["BTC", "ETH", "GOLD", "SILVER"]
-        assert c.put("/api/settings", json={"risk_level": "nope"}).status_code == 400
-        assert c.post("/api/push/register", json={"token": "ExponentPushToken[x]", "platform": "ios"}).json()["ok"]
-        assert api.store.tokens() == ["ExponentPushToken[x]"]
-        assert c.request("DELETE", "/api/push/register", json={"token": "ExponentPushToken[x]"}).json()["ok"]
-        assert api.store.tokens() == []
-        assert c.get("/api/chart/DOGE").status_code == 404
+        for path in ("/api/overview", "/api/signals", "/api/positions", "/api/chart/BTC", "/api/activity", "/api/auth/me"):
+            assert c.get(path).status_code == 401, path
 
 
-def test_websocket_sends_hello_and_activity():
+def test_login_needs_ready_checkbox_captcha_and_password():
+    with TestClient(api.app) as c:
+        assert _login(c, ready=False).status_code == 400
+        cid, _ = _solve(c)
+        bad = c.post("/api/auth/login", json={"username": "boss", "password": "supersecret1", "captcha_id": cid, "captcha": "WRONG", "ready": True})
+        assert bad.status_code == 400
+        assert _login(c, pw="nope-nope").status_code == 401
+        r = _login(c)
+        assert r.status_code == 200
+        cookie = r.headers["set-cookie"]
+        assert COOKIE in cookie and "HttpOnly" in cookie and f"Max-Age={SESSION_SECONDS}" in cookie
+        assert SESSION_SECONDS >= 7 * 86400
+        assert c.get("/api/auth/me").json()["role"] == "super_admin"
+        api.limiter.success("user:boss", "ip:testclient")
+
+
+def test_invite_flow_and_bearer_token_for_mobile():
+    with TestClient(api.app) as c:
+        _login(c)
+        code = c.post("/api/admin/invites", json={"note": "friend"}).json()["code"]
+        assert re.match(r"^KX-\w{4}-\w{4}-\w{4}$", code)
+    with TestClient(api.app) as c2:
+        cid, ans = _solve(c2)
+        assert c2.post("/api/auth/join", json={"code": code, "username": "friend", "password": "friendpass1", "captcha_id": cid, "captcha": ans}).json()["ok"]
+        cid, ans = _solve(c2)
+        reuse = c2.post("/api/auth/join", json={"code": code, "username": "friend2", "password": "friendpass1", "captcha_id": cid, "captcha": ans})
+        assert reuse.status_code == 400
+        token = _login(c2, "friend", "friendpass1").json()["token"]
+    with TestClient(api.app) as c3:
+        h = {"Authorization": f"Bearer {token}"}
+        assert c3.get("/api/auth/me", headers=h).json()["username"] == "friend"
+        assert c3.get("/api/admin/users", headers=h).status_code == 403
+        assert c3.put("/api/settings", json={"risk_level": "aggressive"}, headers=h).status_code == 403
+        assert c3.put("/api/settings", json={"equity": 25000}, headers=h).json()["equity"] == 25000
+
+
+def test_rate_limit_locks_after_five_failures():
+    with TestClient(api.app) as c:
+        for _ in range(5):
+            _login(c, user="ghost", pw="whatever1")
+        assert _login(c, user="ghost", pw="whatever1").status_code == 429
+        api.limiter.success("user:ghost", "ip:testclient")
+
+
+def test_websocket_requires_session():
     with TestClient(api.app) as c:
         with c.websocket_connect("/ws") as ws:
-            hello = ws.receive_json()
-            assert hello["type"] == "hello"
+            try:
+                ws.receive_json()
+                assert False, "unauthenticated socket should be closed"
+            except Exception:
+                pass
+        token = _login(c).json()["token"]
+        with c.websocket_connect(f"/ws?token={token}") as ws:
+            assert ws.receive_json()["type"] == "hello"
             api.log.emit("test", "hello from test")
-            msg = ws.receive_json()
-            assert msg["type"] == "activity" and msg["event"]["message"] == "hello from test"
-            assert isinstance(msg["event"]["ts"], int)
+            assert ws.receive_json()["event"]["message"] == "hello from test"

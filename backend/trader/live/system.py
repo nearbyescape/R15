@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from trader.search import CORE4, Spec
 
-PRODUCT_NAME = "TrendPilot"
+PRODUCT_NAME = "KorouX"
 ASSETS = CORE4                                    # BTC, ETH, GOLD, SILVER
 SYMBOLS = {"BTC": "BTCUSDT", "ETH": "ETHUSDT", "GOLD": "XAUUSDT", "SILVER": "XAGUSDT"}
 DISPLAY = {"BTC": "Bitcoin", "ETH": "Ethereum", "GOLD": "Gold", "SILVER": "Silver"}
