@@ -1,0 +1,48 @@
+import { API_URL, WS_URL } from "./config";
+import { getToken } from "./session";
+
+export class AuthRequired extends Error {}
+let onAuthLost: () => void = () => undefined;
+export const setOnAuthLost = (fn: () => void) => { onAuthLost = fn; };
+
+const headers = (json = false): Record<string, string> => {
+  const h: Record<string, string> = json ? { "Content-Type": "application/json" } : {};
+  const t = getToken();
+  if (t) h.Authorization = `Bearer ${t}`;
+  return h;
+};
+
+async function handle<T>(r: Response): Promise<T> {
+  if (r.status === 401) { onAuthLost(); throw new AuthRequired("Please sign in."); }
+  if (!r.ok) {
+    let msg = `${r.status}`;
+    try { msg = (await r.json()).detail ?? msg; } catch { /* not json */ }
+    throw new Error(msg);
+  }
+  return r.json();
+}
+
+export async function get<T>(path: string): Promise<T> {
+  return handle<T>(await fetch(API_URL + path, { headers: headers() }));
+}
+export async function send<T>(path: string, method: string, body?: unknown): Promise<T> {
+  return handle<T>(await fetch(API_URL + path, { method, headers: headers(true), body: body ? JSON.stringify(body) : undefined }));
+}
+
+export function connectEngine(onMessage: (m: any) => void, onStatus: (up: boolean) => void): () => void {
+  let ws: WebSocket | null = null, closed = false, retry = 1000;
+  let ping: ReturnType<typeof setInterval> | undefined;
+  const open = () => {
+    ws = new WebSocket(`${WS_URL}?token=${encodeURIComponent(getToken() ?? "")}`);
+    ws.onopen = () => { retry = 1000; onStatus(true); ping = setInterval(() => ws?.readyState === 1 && ws.send("ping"), 20000); };
+    ws.onmessage = (e) => { try { onMessage(JSON.parse(String(e.data))); } catch { /* ignore */ } };
+    ws.onclose = (e) => {
+      if (ping) clearInterval(ping); onStatus(false);
+      if (e.code === 4401) { onAuthLost(); return; }
+      if (!closed) setTimeout(open, (retry = Math.min(retry * 2, 15000)));
+    };
+    ws.onerror = () => ws?.close();
+  };
+  open();
+  return () => { closed = true; if (ping) clearInterval(ping); ws?.close(); };
+}
