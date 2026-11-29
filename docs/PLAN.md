@@ -164,3 +164,17 @@ BTC/ETH funding-carry overlay. The deflated Sharpe probability is about 84% over
 | 20% | 26% | -17% | 36% | -27% |
 
 The research evidence suggests planning on roughly half the backtested Sharpe live.
+
+## Decision: futures only (no spot)
+The platform trades **Binance USDT-M perpetual futures only**, so the funding-carry overlay (which needs a spot
+long) is **dropped**. Final strategy: the 4h trend ensemble on BTC, ETH, Gold and Silver perps with a portfolio
+volatility target. The 2020-2026 tests already used perp prices with real funding. The 2017-2019 check used spot
+prices as a proxy (perps did not exist yet), with longs charged the baseline funding.
+
+**Risk dial, futures only (backtest):**
+
+| Vol target | CAGR 2017-19 (crypto) | Max DD | CAGR 2020-23 | Max DD | CAGR Jul 2024-26 | Max DD |
+|---|---|---|---|---|---|---|
+| 10% | 24% | -6% | 13% | -17% | 13% | -9% |
+| 15% | 38% | -9% | 19% | -24% | 19% | -13% |
+| 20% | 53% | -12% | 28% | -27% | 26% | -18% |
