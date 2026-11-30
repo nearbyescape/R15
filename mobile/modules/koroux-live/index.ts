@@ -16,6 +16,7 @@ interface Native {
   ensureChannels(): void;
   notificationsAllowed(): boolean;
   openNotificationSettings(): void;
+  playSound(name: string): boolean;
 }
 
 let N: Native | null = null;
@@ -36,3 +37,4 @@ export const requestIgnoreBatteryOptimizations = () => { safe(() => N?.requestIg
 export const ensureChannels = () => { safe(() => N?.ensureChannels(), undefined); };
 export const notificationsAllowed = () => safe(() => N?.notificationsAllowed(), false);
 export const openNotificationSettings = () => { safe(() => N?.openNotificationSettings(), undefined); };
+export const playSound = (name: "order" | "update") => safe(() => N?.playSound(name), false);

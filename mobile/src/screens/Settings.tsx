@@ -5,7 +5,7 @@ import { send } from "../api";
 import { Card, Press, T } from "../components/ui";
 import { STEPS } from "../learn";
 import { API_URL } from "../config";
-import { playSound } from "../notifications";
+import { openAlertSettings, playSound } from "../notifications";
 import { font, useTheme } from "../theme";
 import type { Me } from "../types";
 
@@ -62,6 +62,10 @@ export function Settings({ me, notificationsOn, onEnable, onSignOut, equity, ris
             <T w="black" size={13}>▶ Trade update</T><T size={11} color={t.muted}>Soft stop-move / close tone</T>
           </Press>
         </View>
+        <T size={11} color={t.muted} style={{ marginTop: 8 }}>Sounds play on your notification volume. Silent or Do Not Disturb mode mutes them.</T>
+        <Press onPress={openAlertSettings} style={{ marginTop: 8, borderWidth: 1, borderColor: t.line, borderRadius: 999, paddingVertical: 10, alignItems: "center" }}>
+          <T w="bold" size={13}>Sound & alert settings ›</T>
+        </Press>
       </Card>
       <Card style={{ padding: 18 }}>
         <T w="black" size={16}>Your trading capital</T>

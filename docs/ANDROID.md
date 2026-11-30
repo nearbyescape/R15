@@ -110,5 +110,6 @@ proxy:
 | No permanent "KorouX live alerts" notification after enabling | Open KorouX once, go to You → Enable notifications again; check Android Settings → Apps → KorouX → Notifications is on |
 | Alerts arrive late or only when you open the app | Battery optimisation or the phone brand's battery manager (table above) |
 | "KorouX: please sign in again" notification | The session ended (signed out elsewhere, password reset). Open the app and sign in; alerts resume |
+| Alerts arrive without sound | Update to 1.0.2 or later (it recreates the alert channels with the KorouX sounds). Then **You → Sound & alert settings**: check that *New orders* and *Trade updates* have sound on, raise the **notification** volume, and turn off Silent / Do Not Disturb (or allow KorouX as an exception) |
 | "App not installed" when updating | The new APK was signed with a different key. Use the same upload key every time (or uninstall first) |
 | The status says "Reconnecting…" | The phone has no internet, or the server or proxy is down: check `docker compose ps` on the VPS |

@@ -56,12 +56,15 @@ export const stopLiveAlerts = () => Live.stop();
 export const setAppVisible = (v: boolean) => Live.setAppVisible(v);
 export const batteryExempt = () => Live.isIgnoringBatteryOptimizations();
 export const askBatteryExemption = () => Live.requestIgnoreBatteryOptimizations();
+export const openAlertSettings = () => Live.openNotificationSettings();
 
 const sounds: Partial<Record<SoundKind, Audio.Sound>> = {};
 const FILES = { order: require("../assets/sounds/koroux_order.wav"), update: require("../assets/sounds/koroux_update.wav") };
 
-/** Plays a signature sound in-app (previews and signals that arrive while the app is open). */
+/** Plays a signature sound in-app (previews and signals that arrive while the app is open). On Android it plays
+ *  natively on the notification volume, like a real alert (expo-av would use the media volume, often muted). */
 export async function playSound(kind: SoundKind = "order") {
+  if (Live.available && Live.playSound(kind)) return;
   try {
     if (!sounds[kind]) sounds[kind] = (await Audio.Sound.createAsync(FILES[kind])).sound;
     await sounds[kind]!.setPositionAsync(0);
