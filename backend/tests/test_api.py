@@ -187,3 +187,50 @@ def test_phone_signals_only_socket_gets_signals_not_chatter():
             api.log.emit("test", "chatter the phone should not receive")
             api.hub.publish({"type": "signal", "event": {"id": 99, "type": "TEST", "title": "t", "body": "b"}})
             assert ws.receive_json()["type"] == "signal"
+
+
+def test_live_candles_proxy_cache_and_fallback(monkeypatch):
+    calls = []
+
+    async def fake(symbol, interval, limit):
+        calls.append((symbol, interval, limit))
+        return [[1_700_000_000_000, "1", "2", "0.5", "1.5", "10"], [1_700_000_060_000, "1.5", "1.8", "1.4", "1.7", "3"]]
+
+    monkeypatch.setattr(api, "fetch_klines", fake)
+    api._candles.clear()
+    with TestClient(api.app) as c:
+        assert c.get("/api/candles/BTC?interval=1m").status_code == 401
+        _login(c)
+        r = c.get("/api/candles/btc?interval=1m").json()
+        assert r["source"] == "binance-futures-live" and r["candles"][-1] == {
+            "time": 1_700_000_060, "open": 1.5, "high": 1.8, "low": 1.4, "close": 1.7}
+        c.get("/api/candles/BTC?interval=1m")
+        assert calls == [("BTCUSDT", "1m", 300)]                     # second screen served from the cache
+        assert c.get("/api/candles/BTC?interval=2h").status_code == 400
+        assert c.get("/api/candles/DOGE").status_code == 404
+
+        async def down(*a):
+            raise RuntimeError("geo-blocked")
+
+        monkeypatch.setattr(api, "fetch_klines", down)
+        api._candles.clear()
+        api.engine.charts = {"ETH": {"candles": [{"time": 1, "open": 1, "high": 1, "low": 1, "close": 1}]}}
+        assert c.get("/api/candles/ETH?interval=4h").json()["source"] == "engine"
+        assert c.get("/api/candles/ETH?interval=1m").status_code == 503
+        api.engine.charts = {}
+
+
+def test_fresh_start_is_super_admin_only_and_needs_confirmation(monkeypatch):
+    ran = []
+    monkeypatch.setattr(api.engine, "fresh_start", lambda by: {"by": by, "closed_positions": 3, "cancelled_orders": 1,
+                                                               "cleared_signals": 9, "paper_start": 1})
+    monkeypatch.setattr(api, "run_cycle", lambda: ran.append(1) or [])
+    api.auth.create_user("member", "membersecret1", "user")
+    with TestClient(api.app) as c:
+        _login(c, "member", "membersecret1")
+        assert c.post("/api/admin/fresh-start", json={"confirm": "FRESH START"}).status_code == 403
+    with TestClient(api.app) as c:
+        _login(c)
+        assert c.post("/api/admin/fresh-start", json={"confirm": "yes"}).status_code == 400
+        r = c.post("/api/admin/fresh-start", json={"confirm": "fresh start"}).json()
+        assert r["closed_positions"] == 3 and r["new_orders"] == 0 and ran == [1]

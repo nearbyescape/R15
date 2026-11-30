@@ -1,6 +1,6 @@
 "use client";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, Check, Copy, ShieldCheck, UserPlus } from "lucide-react";
+import { ArrowLeft, Check, Copy, RotateCcw, ShieldCheck, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { field, label } from "@/components/AuthShell";
 import { Logo } from "@/components/Logo";
@@ -23,6 +23,10 @@ export default function Admin() {
   const [msg, setMsg] = useState("");
   const [level, setLevel] = useState("standard");
   const [events, setEvents] = useState<{ ts: number; stage: string; message: string }[]>([]);
+  const [book, setBook] = useState<{ positions: number; orders: number; since?: number; last?: { at: number; by: string } | null }>({ positions: 0, orders: 0 });
+  const [confirm, setConfirm] = useState("");
+  const [resetting, setResetting] = useState(false);
+  const [resetMsg, setResetMsg] = useState("");
   const load = useCallback(async () => {
     const m = await get<Me>("/api/auth/me");
     if (m.role !== "super_admin") { window.location.replace("/"); return; }
@@ -30,6 +34,7 @@ export default function Admin() {
     const [u, i, ov, ev] = await Promise.all([get<U[]>("/api/admin/users"), get<Inv[]>("/api/admin/invites"), get<any>("/api/overview"),
       get<{ ts: number; stage: string; message: string }[]>("/api/admin/activity?limit=100")]);
     setUsers(u); setInvites(i); setLevel(ov.settings?.risk_level ?? "standard"); setEvents(ev.slice().reverse());
+    setBook({ positions: ov.positions ?? 0, orders: ov.orders ?? 0, since: ov.paper_start, last: ov.fresh_start });
   }, []);
   useEffect(() => { load().catch(() => undefined); }, [load]);
   const copy = (text: string, key: string) => { navigator.clipboard?.writeText(text).catch(() => undefined); setCopied(key); setTimeout(() => setCopied(""), 1500); };
@@ -40,6 +45,17 @@ export default function Admin() {
     catch (e) { setMsg((e as Error).message); }
   };
   const toggle = async (u: U) => { await send(`/api/admin/users/${u.username}`, "PUT", { active: !u.active }); load(); };
+  const freshStart = async () => {
+    setResetting(true); setResetMsg("");
+    try {
+      const r = await send<{ closed_positions: number; cancelled_orders: number; cleared_signals: number; new_orders: number }>(
+        "/api/admin/fresh-start", "POST", { confirm });
+      setResetMsg(`Done: ${r.closed_positions} open trades and ${r.cancelled_orders} orders removed, ${r.cleared_signals} old signals cleared.` +
+        (r.new_orders ? ` ${r.new_orders} new order${r.new_orders > 1 ? "s" : ""} from the latest bar.` : " Waiting for the next breakout."));
+      setConfirm(""); load();
+    } catch (e) { setResetMsg((e as Error).message); }
+    setResetting(false);
+  };
   const saveLevel = async (l: string) => { setLevel(l); await send("/api/settings", "PUT", { risk_level: l }); };
   if (!me) return <div className="grid min-h-screen place-items-center"><div className="h-10 w-40 rounded-full skeleton" /></div>;
   const joinLink = fresh ? `${window.location.origin}/join/?code=${fresh.code}` : "";
@@ -109,6 +125,26 @@ export default function Admin() {
             <div className="font-extrabold">{t}</div><div className={`text-xs ${level === k ? "text-lime" : "text-muted"}`}>{d}</div></button>))}
         </div>
       </motion.section>
+      <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.12 }} className="card border border-loss/30 p-6">
+        <div className="flex items-center gap-2"><RotateCcw size={18} className="text-loss" /><h2 className="text-xl font-extrabold">Fresh start</h2></div>
+        <p className="mt-1 text-sm text-body">
+          Removes all <b>{book.positions}</b> open trades and <b>{book.orders}</b> pending orders, clears the signal feed and restarts the paper
+          account from the latest 4h bar. From then on, trades open only on new breakouts you can act on. Your exchange positions are not touched.
+        </p>
+        <p className="mt-1 text-xs text-muted">
+          Paper account since {book.since ? new Date(book.since * 1000).toLocaleString() : "—"}
+          {book.last ? ` · last fresh start ${new Date(book.last.at).toLocaleString()} by ${book.last.by}` : ""}
+        </p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
+          <input value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder='Type "FRESH START" to confirm' className={field + " mt-0"} />
+          <button onClick={freshStart} disabled={confirm.trim().toUpperCase() !== "FRESH START" || resetting}
+            className="pill flex items-center justify-center gap-2 bg-loss px-6 py-3 text-sm font-extrabold text-white transition disabled:opacity-40">
+            <RotateCcw size={16} className={resetting ? "animate-spin" : ""} />{resetting ? "Starting fresh…" : "Fresh start"}
+          </button>
+        </div>
+        {resetMsg && <p className="mt-2 text-sm font-semibold text-body">{resetMsg}</p>}
+      </motion.section>
+
       <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="card p-6">
         <h2 className="text-xl font-extrabold">Sign-ins and admin events</h2>
         <p className="text-sm text-body">Private to the super admin; other users never see this.</p>

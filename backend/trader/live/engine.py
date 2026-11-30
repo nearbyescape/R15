@@ -41,7 +41,39 @@ class Engine:
         self.charts: dict = {}
         self.performance: dict = {}
         self.overview: dict = {}
+        self._hold: dict = {}
         self._lock = threading.Lock()
+
+    # ------------------------------------------------------------------------------- paper account start
+    def paper_start(self) -> pd.Timestamp:
+        """Where the paper account begins: PAPER_START, or the moment of the last fresh start."""
+        ts = self.store.get("paper_start")
+        return pd.Timestamp(ts, unit="s", tz="UTC") if ts else pd.Timestamp(PAPER_START, tz="UTC")
+
+    def fresh_start(self, by: str = "admin", now: pd.Timestamp | None = None) -> dict:
+        """Close the book: no open trades, no pending orders, an empty signal feed, and a new paper account
+        from the last closed 4h bar. From here only new breakouts open trades. Nothing is reported as closed."""
+        with self._lock:
+            now = now or pd.Timestamp.now(tz="UTC")
+            start = now.floor(f"{BAR_HOURS}h") - pd.Timedelta(hours=BAR_HOURS)      # the last closed bar
+            info = {"at": now_ms(), "by": by, "paper_start": _ts(start),
+                    "closed_positions": len((self.state or {}).get("positions", {})),
+                    "cancelled_orders": len((self.state or {}).get("pending", {}))}
+            if self._hold:                                     # keep typical holding times from the old history
+                self.store.put("hold_ref", self._hold)
+            self.store.put("paper_start", _ts(start))
+            self.store.put("fresh_start", info)
+            info["cleared_signals"] = self.store.clear_events()
+            self.state = {}
+            self.store.put("engine_state", {})
+            self.log.emit("fresh_start", f"fresh start by {by}: {info['closed_positions']} open trades and "
+                          f"{info['cancelled_orders']} orders removed, paper account restarts "
+                          f"{start + pd.Timedelta(hours=BAR_HOURS):%Y-%m-%d %H:%M} UTC", level="warn")
+            return info
+
+    def _hold_ref(self) -> dict:
+        ref = self.store.get("hold_ref", {}) or {}
+        return {int(k) if str(k).isdigit() else k: v for k, v in ref.items()}
 
     # ------------------------------------------------------------------------------- cycle
     def cycle(self) -> list[dict]:
@@ -55,12 +87,15 @@ class Engine:
                 s["message"] = "implied-vol size multipliers: " + ", ".join(
                     f"{a} {m.iloc[-1]:.2f}x" for a, m in ivm.items() if len(m))
             spec = final_spec(settings["risk_level"], ivm)
+            start = self.paper_start()
             books, sigs = [], {}
             for a in spec.assets:
                 full = bars[a]
                 with self.log.step("signals", f"{a}: Donchian {'/'.join(map(str, LOOKBACKS))}, EMA200, midline stops",
                                    a) as s:
-                    df = full[full.index >= PAPER_START]
+                    df = full[full.index >= start]
+                    if df.empty:                       # e.g. metals over a weekend right after a fresh start
+                        df = full.tail(1)
                     inst = INSTRUMENTS[a]
                     costs = bt.Costs(slippage_bps=inst.slippage_bps, entry_fee=0.0002, entry_slippage_bps=0.0)
                     fired = []
@@ -90,7 +125,8 @@ class Engine:
                 pending = self._preview(books, acct)
                 s["message"] = f"order preview: {len(pending)} limit orders for the next bar"
             scale = 1.0                                   # paper units; the API rescales to each user's capital
-            hold = self._holding_stats(res.trades)
+            self._hold = self._holding_stats(res.trades)
+            hold = {**self._hold_ref(), **self._hold}            # own history once it has enough trades
             nxt = _ts(pd.Timestamp.now(tz="UTC").floor(f"{BAR_HOURS}h") + pd.Timedelta(hours=BAR_HOURS))
             positions = [{**self._position(b, scale), **self._guidance(b, hold, nxt)} for b in books if b.pos]
             new_state = {
@@ -124,7 +160,7 @@ class Engine:
         saved, out = [], []
         try:
             for b in books:
-                if b.pos:
+                if b.pos or not len(b.c):
                     continue
                 o = b.preview_entry(acct, float(b.c[-1]))
                 if not o:
@@ -301,5 +337,7 @@ class Engine:
                             "open_sleeves": sum(1 for p in state["positions"].values() if p["asset"] == a),
                             "spark": [float(x) for x in df.close.tail(42)]})
         self.overview = {"settings": settings, "source": self.market.source, "last_cycle": now_ms(),
+                         "paper_start": _ts(self.paper_start() + pd.Timedelta(hours=BAR_HOURS)),   # first close it trades on
+                         "fresh_start": self.store.get("fresh_start"),
                          "equity_paper": float(acct.equity()), "positions": len(state["positions"]),
                          "orders": len(state["pending"]), "markets": markets}

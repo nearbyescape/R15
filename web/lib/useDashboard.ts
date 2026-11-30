@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { connectEngine, get } from "./api";
-import { AggTrade, connectBinance, Kline } from "./binance";
+import { AggTrade, connectBinance } from "./binance";
 import { ASSETS, NAME, SYMBOL } from "./config";
 import { notify } from "./alerts";
 import { price } from "./format";
@@ -22,7 +22,6 @@ export function useDashboard() {
   const [engineUp, setEngineUp] = useState(false);
   const [feed, setFeed] = useState<"live" | "connecting" | "down">("connecting");
   const [stats, setStats] = useState({ tps: 0, latency: 0 });
-  const [lastKline, setLastKline] = useState<Kline | null>(null);
 
   const tickBuf = useRef<Record<string, Tick>>({});
   const latencies = useRef<number[]>([]);
@@ -63,6 +62,9 @@ export function useDashboard() {
         const ev = m.event as SignalEvent;
         setSignals((s) => [ev, ...s].slice(0, 60));
         notify(ev.title, ev.body, ev.type);
+      } else if (m.type === "fresh_start") {              // super admin restarted the paper account
+        setSignals([]); setPositions([]); setOrders([]);
+        loadAll();
       } else if (m.type === "cycle") {
         setOverview((prev) => mergeOverview(prev, m.overview));
         loadAll();
@@ -70,7 +72,7 @@ export function useDashboard() {
     }, setEngineUp);
   }, [loadAll, pushActivity]);
 
-  // Binance: live trades (ms latency) and the forming 4h candle
+  // Binance: live trades (ms latency); each chart streams its own candles
   useEffect(() => {
     const onTrade = (t: AggTrade) => {
       const asset = ASSET_OF[t.symbol];
@@ -90,7 +92,7 @@ export function useDashboard() {
           duration_ms: latency, level: "info", origin: "live" }]);
       }
     };
-    const dispose = connectBinance(ASSETS.map((a) => SYMBOL[a]), onTrade, (k) => setLastKline(k), setFeed);
+    const dispose = connectBinance(ASSETS.map((a) => SYMBOL[a]), onTrade, setFeed);
     let raf = 0;
     const flush = () => { setTicks({ ...tickBuf.current }); raf = requestAnimationFrame(flush); };
     raf = requestAnimationFrame(flush);
@@ -111,7 +113,7 @@ export function useDashboard() {
   }), [positions, ticks]);
 
   return { overview, signals, positions: livePositions, orders, performance, charts, activity, ticks, engineUp,
-    feed, stats, lastKline, reload: loadAll };
+    feed, stats, reload: loadAll };
 }
 
 function watchMessage(asset: string, px: number, c: ChartData | undefined, positions: Position[]): string | null {

@@ -1,7 +1,7 @@
 import * as Haptics from "expo-haptics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { connectEngine, get } from "./api";
-import { AggTrade, connectBinance, Kline } from "./binance";
+import { AggTrade, connectBinance } from "./binance";
 import { ASSETS, NAME, SYMBOL } from "./config";
 import { price } from "./format";
 import { playSound, soundFor } from "./notifications";
@@ -18,12 +18,10 @@ export function useLive(onSignal?: (e: SignalEvent) => void) {
   const [charts, setCharts] = useState<Record<string, ChartData>>({});
   const [activity, setActivity] = useState<Activity[]>([]);
   const [ticks, setTicks] = useState<Record<string, Tick>>({});
-  const [klines, setKlines] = useState<Record<string, Kline>>({});
   const [engineUp, setEngineUp] = useState(false);
   const [feed, setFeed] = useState<"live" | "connecting" | "down">("connecting");
   const [stats, setStats] = useState({ tps: 0, latency: 0 });
   const buf = useRef<Record<string, Tick>>({});
-  const kbuf = useRef<Record<string, Kline>>({});
   const lat = useRef<number[]>([]);
   const count = useRef(0);
   const lastWatch = useRef<Record<string, number>>({});
@@ -52,7 +50,8 @@ export function useLive(onSignal?: (e: SignalEvent) => void) {
         setSignals((s) => [ev, ...s].slice(0, 60));
         playSound(soundFor(ev.type)); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
         onSignalRef.current?.(ev);
-      } else if (m.type === "cycle") { setOverview((prev) => mergeOverview(prev, m.overview)); load(); }
+      } else if (m.type === "fresh_start") { setSignals([]); setPositions([]); setOrders([]); load(); }
+      else if (m.type === "cycle") { setOverview((prev) => mergeOverview(prev, m.overview)); load(); }
     }, setEngineUp);
   }, [load, push]);
 
@@ -69,8 +68,8 @@ export function useLive(onSignal?: (e: SignalEvent) => void) {
         push([{ id: `w${now}${asset}`, ts: now, stage: "watch.live", message: msg, asset, duration_ms: latency, level: "info", origin: "live" }]);
       }
     };
-    const dispose = connectBinance(ASSETS.map((a) => SYMBOL[a]), onTrade, (k) => { kbuf.current[ASSET_OF[k.symbol]] = k; }, setFeed);
-    const fast = setInterval(() => { setTicks({ ...buf.current }); setKlines({ ...kbuf.current }); }, 250);
+    const dispose = connectBinance(ASSETS.map((a) => SYMBOL[a]), onTrade, setFeed);
+    const fast = setInterval(() => setTicks({ ...buf.current }), 250);
     const slow = setInterval(() => {
       const l = [...lat.current].sort((a, b) => a - b);
       setStats({ tps: count.current, latency: l.length ? l[Math.floor(l.length / 2)] : 0 }); count.current = 0;
@@ -84,7 +83,7 @@ export function useLive(onSignal?: (e: SignalEvent) => void) {
     return { ...p, mark: t.price, pnl, r: p.risk0 ? pnl / p.risk0 : p.r };   // R vs the initial risk
   }), [positions, ticks]);
 
-  return { overview, signals, positions: livePositions, orders, performance, charts, activity, ticks, klines, engineUp, feed, stats, reload: load };
+  return { overview, signals, positions: livePositions, orders, performance, charts, activity, ticks, engineUp, feed, stats, reload: load };
 }
 
 function watch(asset: string, px: number, c: ChartData | undefined, positions: Position[]): string {

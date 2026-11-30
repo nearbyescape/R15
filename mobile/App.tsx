@@ -97,11 +97,12 @@ function Main({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       <Animated.View key={tab} entering={FadeIn.duration(220)} style={{ flex: 1 }}>
         {tab === "home" && <Home d={d} onOpenChart={(a) => { setAsset(a); setTab("chart"); }} />}
         {tab === "chart" && <ChartScreen d={d} asset={asset} setAsset={setAsset} />}
-        {tab === "signals" && <Signals d={d} notificationsOn={notif} onEnable={enable} />}
+        {tab === "signals" && <Signals d={d} notificationsOn={notif} onEnable={enable} onChart={(a) => { setAsset(a); setTab("chart"); }} />}
         {tab === "positions" && <Positions d={d} />}
         {tab === "settings" && <Settings me={me} notificationsOn={notif} onEnable={enable} onSignOut={onSignOut}
           batteryOk={battery} onBattery={askBatteryExemption}
-          equity={d.overview?.settings?.equity} riskLevel={d.overview?.settings?.risk_level} onSaved={d.reload} />}
+          equity={d.overview?.settings?.equity} riskLevel={d.overview?.settings?.risk_level} onSaved={d.reload}
+          book={{ positions: d.positions.length, orders: d.orders.length, since: d.overview?.paper_start }} />}
       </Animated.View>
       {toast && (
         <Animated.View entering={FadeInUp.springify().damping(15)} exiting={FadeOutUp} style={{ position: "absolute", top: 50, left: 16, right: 16, backgroundColor: "#121319", borderRadius: 20, padding: 14, shadowColor: "#000", shadowOpacity: 0.25, shadowRadius: 20, elevation: 8 }}>

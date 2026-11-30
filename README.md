@@ -83,6 +83,20 @@ npx expo prebuild -p android && cd android && ./gradlew assembleRelease
 - **Admin page:** the super admin creates **one-time invite codes** (with a join link), adds or disables
   users, and sets the platform risk level. Each user sets their own capital, and every order size is scaled
   to it.
+- **Fresh start** (admin page on the web, *You* tab in the app; super admin only, confirmation required):
+  removes every open trade and pending order, clears the signal feed and restarts the paper account from the
+  latest 4h bar. No "closed" alerts are sent for the removed trades, and from then on trades open only on new
+  breakouts. Exchange positions are never touched.
+
+## Live charts and signals
+- **Candles** come from `/api/candles/{asset}?interval=1m|5m|15m|1h|4h`, which the server fetches from Binance
+  USD-M futures (cached for 3 s). Each chart then streams its own candles from Binance and folds every trade tick
+  into the forming candle, so charts are current to the second and independent of the 4h engine cycle. On 1m,
+  15m and 1h the price scale follows the candles; the engine's 4h levels are drawn as steps.
+- **Signals:** every signal shows a live trade bar in R (1R = the risk at entry), with the stop, entry, live
+  price and any profit the stop has locked in, plus live P&L or the distance to the limit. A *Next signals*
+  strip shows how close each market is to its next breakout, with a countdown to the 4h close. Tap a signal for
+  its full card: what to do on Binance step by step, every number (tap to copy) and why the engine fired.
 - **Command line:** `python -m trader.live.admin invite --note "Name"`, `... users`, `... reset-password <id>`.
 - **Production:**
   - Serve behind HTTPS and set `KX_SECURE_COOKIE=1`.

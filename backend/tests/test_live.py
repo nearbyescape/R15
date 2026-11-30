@@ -94,3 +94,70 @@ def test_loss_if_stopped_is_measured_from_entry():
     g = Engine._guidance(book, {}, 0)
     assert book.pos == 1 and book.mark == 97
     assert g["risk_to_stop"] == pytest.approx(book.qty * 5)      # entry 100 - stop 95, not mark 97 - stop 95
+
+
+class _TrendMarket:
+    """Synthetic trending 4h bars for all four markets, so the paper replay holds open trades."""
+    source = "test"
+
+    def __init__(self, now):
+        import numpy as np
+        idx = pd.date_range(pd.Timestamp("2025-03-01", tz="UTC"), now.floor("4h") - pd.Timedelta(hours=4), freq="4h")
+        rng = np.random.default_rng(7)
+        self._bars = {}
+        for k, a in enumerate(("BTC", "ETH", "GOLD", "SILVER")):
+            close = 100 * np.exp(np.cumsum(0.004 + 0.01 * rng.standard_normal(len(idx))) + k)
+            self._bars[a] = pd.DataFrame({"open": close / 1.002, "high": close * 1.006, "low": close / 1.008,
+                                          "close": close, "volume": 1.0}, index=idx)
+
+    def all_bars(self):
+        return self._bars
+
+    def iv_multipliers(self):
+        return {a: pd.Series(1.0, index=b.index) for a, b in self._bars.items()}
+
+
+def test_fresh_start_clears_trades_orders_and_feed_without_close_alerts():
+    now = pd.Timestamp.now(tz="UTC")
+    eng = Engine(store=Store(tempfile.mktemp(suffix=".db")), market=_TrendMarket(now))
+    eng.cycle()
+    assert eng.state["positions"], "the long replay should be holding trades"
+    eng.store.add_event({"ts": 1, "type": "ORDER", "asset": "BTC", "label": "BTC:20"})
+    last_id = eng.store.events(1)[0]["id"]
+
+    info = eng.fresh_start("boss", now=now)
+    assert info["closed_positions"] > 0 and info["cleared_signals"] >= 1
+    assert eng.store.events(50) == [] and eng.state == {}
+    assert eng.paper_start() == now.floor("4h") - pd.Timedelta(hours=4)
+
+    events = eng.cycle()
+    assert eng.state["positions"] == {}                                 # nothing carried over
+    assert all(e["type"] == "ORDER" for e in events)                   # no CLOSED alerts for the removed trades
+    assert all(e["id"] > last_id for e in eng.store.events(50))         # ids keep rising for the phones
+    assert eng.overview["paper_start"] == int(eng.paper_start().timestamp()) + 4 * 3600   # shown as the bar's close
+    assert eng.overview["fresh_start"]["by"] == "boss"
+    assert eng.performance["trades"] == 0
+    assert eng.performance["equity_now"] == eng.performance["start_equity"]
+    assert eng._hold_ref(), "typical holding times survive from the old history"
+
+
+def test_store_survives_concurrent_reads_and_writes():
+    import threading
+    st = Store(tempfile.mktemp(suffix=".db"))
+    errors = []
+
+    def work(k):
+        try:
+            for i in range(200):
+                st.put(f"k{k}", i)
+                st.get(f"k{k}")
+                st.events(5)
+                if i % 20 == 0:
+                    st.add_event({"ts": i, "type": "TEST", "asset": "BTC", "label": f"t{k}"})
+        except Exception as e:                                   # sqlite3.InterfaceError before the fix
+            errors.append(e)
+
+    threads = [threading.Thread(target=work, args=(k,)) for k in range(8)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert errors == [] and len(st.events(500)) == 80

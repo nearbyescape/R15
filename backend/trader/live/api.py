@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,7 +27,7 @@ from pydantic import BaseModel, Field
 from trader.live.activity import ActivityLog, now_ms
 from trader.live.auth import COOKIE, SESSION_SECONDS, Auth, AuthError, Captcha, RateLimiter
 from trader.live.engine import Engine
-from trader.live.provider import MarketData
+from trader.live.provider import FAPI, MarketData
 from trader.live.push import ExpoPush
 from trader.live.store import Store
 from trader.live.system import ASSETS, BAR_HOURS, DISPLAY, LOOKBACKS, PRODUCT_NAME, RISK_LEVELS, SYMBOLS
@@ -339,6 +341,48 @@ def chart(asset: str, user: dict = Depends(current_user)):
     return {**c, "positions": [scaled(p, k) for p in c["positions"]], "orders": [scaled(o, k) for o in c["orders"]]}
 
 
+# Live candles straight from Binance USD-M futures, including the candle still forming, so charts are
+# current to the second and independent of the 4h engine cycle. Cached briefly: many screens, one request.
+CANDLE_INTERVALS = ("1m", "5m", "15m", "1h", "4h")
+_candles: dict[tuple, tuple[float, dict]] = {}
+
+
+async def fetch_klines(symbol: str, interval: str, limit: int) -> list:
+    async with httpx.AsyncClient(timeout=8.0, headers={"User-Agent": "koroux/1.0"}) as http:
+        r = await http.get(FAPI, params={"symbol": symbol, "interval": interval, "limit": limit})
+        r.raise_for_status()
+        return r.json()
+
+
+@app.get("/api/candles/{asset}")
+async def candles(asset: str, interval: str = "4h", limit: int = 300, user: dict = Depends(current_user)):
+    asset = asset.upper()
+    if asset not in SYMBOLS:
+        raise HTTPException(404, f"unknown asset {asset}")
+    if interval not in CANDLE_INTERVALS:
+        raise HTTPException(400, f"interval must be one of {', '.join(CANDLE_INTERVALS)}")
+    limit = 1000 if limit > 500 else 500 if limit > 300 else 300
+    key = (asset, interval, limit)
+    hit = _candles.get(key)
+    if hit and time.time() - hit[0] < 3.0:
+        return hit[1]
+    try:
+        rows = await fetch_klines(SYMBOLS[asset], interval, limit)
+        out = {"asset": asset, "symbol": SYMBOLS[asset], "interval": interval, "source": "binance-futures-live",
+               "candles": [{"time": int(k[0]) // 1000, "open": float(k[1]), "high": float(k[2]), "low": float(k[3]),
+                            "close": float(k[4])} for k in rows]}
+    except Exception as e:
+        if interval == "4h" and asset in engine.charts:          # the engine's closed bars are better than nothing
+            out = {"asset": asset, "symbol": SYMBOLS[asset], "interval": "4h", "source": "engine",
+                   "candles": engine.charts[asset]["candles"]}
+        else:
+            raise HTTPException(503, f"Live candles are unavailable from this server ({type(e).__name__}).")
+    if len(_candles) > 64:
+        _candles.clear()
+    _candles[key] = (time.time(), out)
+    return out
+
+
 @app.get("/api/activity")
 def activity(limit: int = 200, user: dict = Depends(current_user)):
     return log.recent(min(limit, 2000))
@@ -399,6 +443,23 @@ async def run_now(user: dict = Depends(super_admin)):
 
 
 # --------------------------------------------------------------------------------- super admin
+class FreshStart(BaseModel):
+    confirm: str
+
+
+@app.post("/api/admin/fresh-start")
+async def fresh_start(body: FreshStart, admin: dict = Depends(super_admin)):
+    """Removes every open trade and pending order, clears the signal feed and restarts the paper account now."""
+    if body.confirm.strip().upper() != "FRESH START":
+        raise HTTPException(400, 'Type "FRESH START" to confirm.')
+    info = await asyncio.to_thread(engine.fresh_start, admin["username"])
+    admin_log.emit("admin", f"fresh start by {admin['username']}: {info['closed_positions']} trades, "
+                   f"{info['cancelled_orders']} orders and {info['cleared_signals']} signals removed")
+    hub.publish({"type": "fresh_start", "info": info})
+    events = await asyncio.to_thread(run_cycle)                 # new account: announce any order due right now
+    return {**info, "new_orders": len(events)}
+
+
 class NewInvite(BaseModel):
     days: int = Field(7, ge=1, le=30)
     note: str = ""

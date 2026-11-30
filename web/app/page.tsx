@@ -46,12 +46,12 @@ function Dashboard({ me }: { me: Me }) {
         <Hero overview={d.overview} perf={d.performance} />
         <Markets markets={d.overview?.markets ?? []} ticks={d.ticks} />
         <div className="grid gap-6 xl:grid-cols-[1fr_420px]">
-          <LiveChart charts={d.charts} ticks={d.ticks} kline={d.lastKline} />
+          <LiveChart charts={d.charts} ticks={d.ticks} />
           <ActivityPanel activity={d.activity} tps={d.stats.tps} latency={d.stats.latency} />
         </div>
         <div className="grid gap-6 xl:grid-cols-[1fr_420px]">
           <Positions positions={d.positions} orders={d.orders} />
-          <SignalFeed signals={d.signals} />
+          <SignalFeed signals={d.signals} positions={d.positions} orders={d.orders} ticks={d.ticks} charts={d.charts} />
         </div>
         <Learn />
         <Performance perf={d.performance} />

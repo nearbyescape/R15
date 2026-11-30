@@ -18,13 +18,60 @@ CREATE TABLE IF NOT EXISTS push_tokens (token TEXT PRIMARY KEY, platform TEXT, c
 DEFAULT_SETTINGS = {"risk_level": "standard"}          # global (super admin); capital is per user
 
 
+class _Result:
+    """A query's rows, fetched while the connection lock was held."""
+
+    def __init__(self, cur: sqlite3.Cursor):
+        self.rows = cur.fetchall() if cur.description else []
+        self.rowcount, self.lastrowid = cur.rowcount, cur.lastrowid
+
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
+    def fetchall(self):
+        return self.rows
+
+    def __iter__(self):
+        return iter(self.rows)
+
+
+class SafeDB:
+    """One SQLite connection shared by FastAPI's worker threads and the engine thread. sqlite3 connections are
+    not safe for concurrent use (simultaneous reads fail with "bad parameter or other API misuse"), so every
+    statement runs under one re-entrant lock and its rows are read before the lock is released."""
+
+    def __init__(self, path: str):
+        self.lock = threading.RLock()
+        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._db.row_factory = sqlite3.Row
+
+    def execute(self, sql: str, params=()) -> _Result:
+        with self.lock:
+            return _Result(self._db.execute(sql, params))
+
+    def executescript(self, sql: str) -> None:
+        with self.lock:
+            self._db.executescript(sql)
+
+    def commit(self) -> None:
+        with self.lock:
+            self._db.commit()
+
+    def backup(self, target: sqlite3.Connection) -> None:
+        with self.lock:
+            self._db.backup(target)
+
+    def close(self) -> None:
+        with self.lock:
+            self._db.close()
+
+
 class Store:
     def __init__(self, path: Path | str | None = None):
         self.path = str(path or DATA_DIR / "live.db")
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
-        self.db = sqlite3.connect(self.path, check_same_thread=False)
-        self.db.row_factory = sqlite3.Row
+        self.db = SafeDB(self.path)
+        self._lock = self.db.lock
         self.db.executescript(SCHEMA)
         try:                                              # migration from the first release
             self.db.execute("ALTER TABLE push_tokens ADD COLUMN username TEXT")
@@ -46,6 +93,13 @@ class Store:
         else:
             rows = self.db.execute("SELECT id, payload FROM events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [{**json.loads(r["payload"]), "id": r["id"]} for r in rows]
+
+    def clear_events(self) -> int:
+        """Deletes the signal history. AUTOINCREMENT keeps ids rising, so phones never mistake new signals for seen ones."""
+        with self._lock:
+            n = self.db.execute("DELETE FROM events").rowcount
+            self.db.commit()
+        return n
 
     # key/value -----------------------------------------------------------------------------
     def get(self, key: str, default=None):

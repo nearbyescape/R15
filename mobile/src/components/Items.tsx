@@ -1,11 +1,13 @@
 import { View } from "react-native";
 import Animated, { FadeInDown, FadeInRight, LinearTransition } from "react-native-reanimated";
 import { NAME } from "../config";
-import { clockMs, price, usd } from "../format";
+import { ago, clockMs, price, usd } from "../format";
+import type { LiveView } from "../signalLive";
+import { PriceBar } from "./PriceBar";
 import type { Activity, Position, SignalEvent } from "../types";
 import { STAGE_KEY } from "../learn";
 import { useTheme } from "../theme";
-import { Pill, T } from "./ui";
+import { LiveDot, Pill, Press, T } from "./ui";
 
 export function ActivityRow({ a }: { a: Activity }) {
   const t = useTheme();
@@ -25,21 +27,34 @@ export function ActivityRow({ a }: { a: Activity }) {
 }
 
 const KIND: Record<string, string> = { ORDER: "New order", FILLED: "Filled", STOP_MOVE: "Move stop", CLOSED: "Closed", TEST: "Test" };
-export function SignalCard({ s, i }: { s: SignalEvent; i: number }) {
+/** One signal with its live state: note, P&L or distance to fill, and the stop/entry/now bar. Tap for the full card. */
+export function SignalCard({ s, v, i, onPress }: { s: SignalEvent; v: LiveView; i: number; onPress: () => void }) {
   const t = useTheme();
   const long = (s.side ?? "").startsWith("L");
   const bg = s.type === "ORDER" ? t.lime : s.type === "CLOSED" ? "#121319" : s.type === "FILLED" ? t.gainSoft : t.soft;
   const fg = s.type === "ORDER" ? "#121319" : s.type === "CLOSED" ? "#fff" : s.type === "FILLED" ? t.gain : t.ink;
+  const tone = { gain: t.gain, loss: t.loss, muted: t.muted, ink: t.ink }[v.tone];
   return (
-    <Animated.View entering={FadeInRight.delay(Math.min(i, 6) * 40).springify().damping(17)} layout={LinearTransition}
-      style={{ borderWidth: 1, borderColor: t.line, borderRadius: 20, padding: 14, backgroundColor: t.card }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Pill label={KIND[s.type] ?? s.type} bg={bg} color={fg} />
-        {s.side ? <T w="black" size={12} color={long ? t.gain : t.loss}>{s.side}</T> : null}
-        <T size={11} color={t.muted} style={{ marginLeft: "auto" }}>{clockMs(s.ts)}</T>
-      </View>
-      <T w="black" size={15} style={{ marginTop: 8 }}>{s.title}</T>
-      <T size={13} color={t.body} style={{ marginTop: 2 }}>{s.body}</T>
+    <Animated.View entering={FadeInRight.delay(Math.min(i, 6) * 40).springify().damping(17)} layout={LinearTransition}>
+      <Press onPress={onPress} style={{ borderWidth: 1, borderColor: v.kind === "order" ? t.limeDeep : t.line, borderRadius: 20, padding: 14,
+        backgroundColor: t.card, opacity: v.kind === "gone" ? 0.7 : 1 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Pill label={KIND[s.type] ?? s.type} bg={bg} color={fg} />
+          {s.side ? <T w="black" size={12} color={long ? t.gain : t.loss}>{s.side}</T> : null}
+          <T w="bold" size={11} color={t.muted}>{`${s.asset}${s.sleeve ? ` · ${s.sleeve}-bar` : ""}`}</T>
+          <T size={11} color={t.muted} style={{ marginLeft: "auto" }}>{ago(s.ts / 1000)}</T>
+        </View>
+        <T w="black" size={15} style={{ marginTop: 8 }}>{s.title}</T>
+        {v.note ? <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 3 }}>
+          {(v.kind === "open" || v.kind === "order") && <LiveDot color={tone} />}
+          <T w="black" size={12.5} color={tone} style={{ flex: 1 }}>{v.note + (v.kind === "open" && v.pnl != null ? ` · ${v.pnl >= 0 ? "+" : ""}${v.pnl.toFixed(2)} USDT` : "")}</T>
+        </View> : null}
+        <PriceBar v={v} asset={s.asset} />
+        <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, marginTop: 8 }}>
+          <T size={12} color={t.muted} style={{ flex: 1 }}>{s.body}</T>
+          <T w="black" size={16} color={t.muted}>›</T>
+        </View>
+      </Press>
     </Animated.View>
   );
 }

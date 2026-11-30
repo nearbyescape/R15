@@ -138,6 +138,7 @@ Run these from the `koroux` folder; they only affect KorouX.
 | Update | `git pull && docker compose up -d --build` |
 | Restart | `docker compose restart app` |
 | Invite from the shell | `docker compose exec app python -m trader.live.admin invite --note "Name"` |
+| Fresh start (clear all open trades) | Admin page → **Fresh start**, type `FRESH START` |
 | Users / reset password | `docker compose exec app python -m trader.live.admin users` · `... reset-password <id>` |
 
 **Backups:** a safe online copy of the database (users, sessions, signals, settings):

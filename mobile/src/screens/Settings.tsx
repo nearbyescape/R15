@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Image, Linking, ScrollView, TextInput, View } from "react-native";
+import { Alert, Image, Linking, ScrollView, TextInput, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { send } from "../api";
 import { Card, Press, T } from "../components/ui";
@@ -9,14 +9,25 @@ import { playSound } from "../notifications";
 import { font, useTheme } from "../theme";
 import type { Me } from "../types";
 
-export function Settings({ me, notificationsOn, onEnable, onSignOut, equity, riskLevel, onSaved, batteryOk, onBattery }: {
+export function Settings({ me, notificationsOn, onEnable, onSignOut, equity, riskLevel, onSaved, batteryOk, onBattery, book }: {
   me: Me; notificationsOn: boolean; onEnable: () => void; onSignOut: () => void; equity?: number; riskLevel?: string; onSaved: () => void;
-  batteryOk: boolean; onBattery: () => void;
+  batteryOk: boolean; onBattery: () => void; book?: { positions: number; orders: number; since?: number };
 }) {
   const t = useTheme();
   const [cap, setCap] = useState(String(equity ?? me.equity));
   const [saved, setSaved] = useState(false);
   useEffect(() => { if (equity) setCap(String(equity)); }, [equity]);
+  const [resetMsg, setResetMsg] = useState("");
+  const freshStart = () => Alert.alert("Fresh start?",
+    `This removes all ${book?.positions ?? 0} open trades and ${book?.orders ?? 0} pending orders, clears the signal feed and restarts the paper account from the latest 4h bar. Your exchange positions are not touched.`,
+    [{ text: "Cancel", style: "cancel" }, { text: "Fresh start", style: "destructive", onPress: async () => {
+      setResetMsg("Starting fresh…");
+      try {
+        const r = await send<{ closed_positions: number; cancelled_orders: number; new_orders: number }>("/api/admin/fresh-start", "POST", { confirm: "FRESH START" });
+        setResetMsg(`Done: ${r.closed_positions} trades and ${r.cancelled_orders} orders removed.${r.new_orders ? ` ${r.new_orders} new order(s) from the latest bar.` : " Waiting for the next breakout."}`);
+        onSaved();
+      } catch (e) { setResetMsg((e as Error).message); }
+    } }]);
   const save = async () => { await send("/api/settings", "PUT", { equity: Number(cap) }); setSaved(true); onSaved(); setTimeout(() => setSaved(false), 1500); };
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 120 }}>
@@ -61,6 +72,17 @@ export function Settings({ me, notificationsOn, onEnable, onSignOut, equity, ris
           <T w="black" color={saved ? "#121319" : "#fff"}>{saved ? "Saved" : "Save capital"}</T>
         </Press>
       </Card>
+      {me.role === "super_admin" && (
+        <Card style={{ padding: 18, borderColor: t.lossSoft }}>
+          <T w="black" size={16}>Fresh start</T>
+          <T size={13} color={t.body} style={{ marginTop: 4 }}>{`Clear all ${book?.positions ?? 0} open trades and ${book?.orders ?? 0} orders and restart the paper account now. Trades then open only on new breakouts.`}</T>
+          {book?.since ? <T size={11} color={t.muted} style={{ marginTop: 4 }}>{`Paper account since ${new Date(book.since * 1000).toLocaleString()}`}</T> : null}
+          <Press onPress={freshStart} style={{ marginTop: 12, backgroundColor: t.loss, borderRadius: 999, paddingVertical: 12, alignItems: "center" }}>
+            <T w="black" color="#fff">↺ Fresh start</T>
+          </Press>
+          {resetMsg ? <T size={12} w="semibold" color={t.body} style={{ marginTop: 8 }}>{resetMsg}</T> : null}
+        </Card>
+      )}
       <Card style={{ padding: 18, gap: 10 }}>
         <T w="black" size={16}>How KorouX trades</T>
         {STEPS.map(([title, text], i) => (

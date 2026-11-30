@@ -64,7 +64,7 @@ class Auth:
     def __init__(self, store: Store):
         self.store = store
         self.db = store.db
-        self._lock = threading.Lock()
+        self._lock = store.db.lock                      # one lock for the shared connection
         self.db.executescript(SCHEMA)
         self._dummy = hash_password("timing-equaliser")
 

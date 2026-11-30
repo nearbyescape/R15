@@ -1,7 +1,10 @@
+import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import Animated, { useAnimatedStyle, withSpring } from "react-native-reanimated";
 import { CandleChart } from "../components/CandleChart";
-import { Card, Flash, Press, T } from "../components/ui";
+import { Card, Flash, LiveDot, Press, T } from "../components/ui";
+import { Interval, INTERVALS } from "../liveCandles";
+import { useLiveCandles } from "../useLiveCandles";
 import { ASSETS, NAME, SYMBOL } from "../config";
 import { price } from "../format";
 import { CHART_KEY } from "../learn";
@@ -12,7 +15,9 @@ export function ChartScreen({ d, asset, setAsset }: { d: ReturnType<typeof useLi
   const t = useTheme();
   const data = d.charts[asset];
   const tick = d.ticks[asset];
-  const live = tick?.price ?? data?.candles.at(-1)?.close ?? 0;
+  const [interval, setIntervalState] = useState<Interval>("15m");
+  const { candles, source } = useLiveCandles(asset, interval, tick, data?.candles);
+  const live = tick?.price ?? candles.at(-1)?.close ?? data?.candles.at(-1)?.close ?? 0;
   const lv = data?.levels;
   const up = lv?.ema200 != null && live > lv.ema200;
   const i = ASSETS.indexOf(asset as any);
@@ -28,12 +33,29 @@ export function ChartScreen({ d, asset, setAsset }: { d: ReturnType<typeof useLi
         ))}
       </View>
       <Card style={{ padding: 16 }}>
-        <T size={12} w="semibold" color={t.muted}>{`${NAME[asset]} · ${SYMBOL[asset]} perp · 4h`}</T>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <LiveDot color={source === "live" ? t.gain : source === "loading" ? t.muted : t.loss} />
+          <T size={12} w="semibold" color={t.muted}>{`${NAME[asset]} · ${SYMBOL[asset]} perp · ${interval}`}</T>
+        </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 2, marginBottom: 10 }}>
           <Flash value={live} text={price(live, asset)} size={26} />
           {tick ? <T size={12} color={t.muted}>{`${tick.latency} ms`}</T> : null}
         </View>
-        {data ? <CandleChart data={data} tick={tick} kline={d.klines[asset]} /> : <View style={{ height: 300, borderRadius: 16, backgroundColor: t.soft }} />}
+        <View style={{ flexDirection: "row", backgroundColor: t.soft, borderRadius: 999, padding: 3, alignSelf: "flex-start", marginBottom: 10 }}>
+          {INTERVALS.map((v) => (
+            <Press key={v} onPress={() => setIntervalState(v)} style={{ paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999, backgroundColor: interval === v ? t.card : "transparent" }}>
+              <T w="black" size={12} color={interval === v ? t.ink : t.muted}>{v}</T>
+            </Press>
+          ))}
+        </View>
+        {candles.length ? <CandleChart asset={asset} candles={candles} data={data} interval={interval} />
+          : <View style={{ height: 300, borderRadius: 16, backgroundColor: t.soft, alignItems: "center", justifyContent: "center", padding: 20 }}>
+              <T size={13} w="semibold" color={t.muted} style={{ textAlign: "center" }}>{source === "error" ? "Live candles are unavailable right now. Try 4h." : "Loading live candles…"}</T>
+            </View>}
+        <T size={11} color={t.muted} style={{ marginTop: 6 }}>
+          {source === "engine" ? "Showing the engine's closed 4h bars. " : "Live Binance futures candles, updated on every trade. "}
+          {interval !== "4h" ? "Signals are decided on 4h closes; the lines are the engine's 4h levels." : ""}
+        </T>
       </Card>
       <Card style={{ padding: 16, gap: 10 }}>
         <T w="black" size={16}>How to read this chart</T>
