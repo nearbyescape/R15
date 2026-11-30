@@ -19,12 +19,7 @@
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.koroux.app",
-      "infoPlist": {
-        "UIBackgroundModes": [
-          "remote-notification"
-        ]
-      }
+      "bundleIdentifier": "com.koroux.app"
     },
     "android": {
       "package": "com.koroux.app",
@@ -38,7 +33,12 @@
         "RECEIVE_BOOT_COMPLETED"
       ],
       "blockedPermissions": [
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.USE_FINGERPRINT",
+        "android.permission.USE_BIOMETRIC"
       ],
       "versionCode": 1
     },
@@ -47,18 +47,6 @@
     },
     "plugins": [
       "expo-font",
-      [
-        "expo-notifications",
-        {
-          "icon": "./assets/notification-icon.png",
-          "color": "#C8EE55",
-          "sounds": [
-            "./assets/sounds/koroux_order.wav",
-            "./assets/sounds/koroux_update.wav"
-          ],
-          "defaultChannel": "orders"
-        }
-      ],
       "expo-secure-store",
       "expo-asset",
       [

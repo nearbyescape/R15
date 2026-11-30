@@ -11,10 +11,15 @@ File names are lowercase with underscores, as Android requires for res/raw resou
 import wave
 from pathlib import Path
 
+import shutil
+
 import numpy as np
 
 SR = 44_100
-OUT = Path(__file__).resolve().parent.parent / "assets" / "sounds"
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "assets" / "sounds"
+# copies used by the web dashboard, the app's in-app player and the Android notification channels (res/raw)
+COPIES = [ROOT / "web/public/sounds", ROOT / "mobile/assets/sounds", ROOT / "mobile/modules/koroux-live/android/src/main/res/raw"]
 rng = np.random.default_rng(15)
 
 
@@ -77,6 +82,9 @@ def write(name, x):
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes(pcm.tobytes())
+    for d in COPIES:
+        d.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(OUT / name, d / name)
     print(f"{name}: {len(x) / SR:.2f}s")
 
 

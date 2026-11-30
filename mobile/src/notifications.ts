@@ -7,8 +7,7 @@
  *   updates  koroux_update.wav  stop moves, closed trades
  */
 import { Audio } from "expo-av";
-import * as Notifications from "expo-notifications";
-import { Platform } from "react-native";
+import { PermissionsAndroid, Platform } from "react-native";
 import * as Live from "../modules/koroux-live";
 import { API_URL } from "./config";
 import { getToken } from "./session";
@@ -16,36 +15,30 @@ import { getToken } from "./session";
 export type SoundKind = "order" | "update";
 export const soundFor = (type?: string): SoundKind => (type === "STOP_MOVE" || type === "CLOSED" ? "update" : "order");
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldShowAlert: true, shouldPlaySound: true, shouldSetBadge: false }),
-});
+export const ensureChannels = () => Live.ensureChannels();
 
-export async function ensureChannels() {
-  if (Platform.OS !== "android") return;
-  await Notifications.setNotificationChannelAsync("orders", {
-    name: "New orders", description: "New orders and fills: act on these", importance: Notifications.AndroidImportance.MAX,
-    sound: "koroux_order.wav", vibrationPattern: [0, 90, 60, 90, 60, 260], lightColor: "#C8EE55", enableVibrate: true,
-    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
-  });
-  await Notifications.setNotificationChannelAsync("updates", {
-    name: "Trade updates", description: "Stop moves and closed trades", importance: Notifications.AndroidImportance.HIGH,
-    sound: "koroux_update.wav", vibrationPattern: [0, 70], enableVibrate: true,
-    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
-  });
+/** Asks for the notification permission (Android 13+ shows the system prompt; older versions allow by default). */
+async function askPermission(): Promise<"granted" | "denied" | "blocked"> {
+  if (Live.notificationsAllowed()) return "granted";
+  if (Platform.OS === "android" && Number(Platform.Version) >= 33) {
+    const r = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+    if (r === PermissionsAndroid.RESULTS.GRANTED) return "granted";
+    return r === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN ? "blocked" : "denied";
+  }
+  return Live.notificationsAllowed() ? "granted" : "blocked";        // switched off in Android Settings
 }
 
 /** True when live alerts are on and allowed (never prompts). */
 export async function notificationsOn(): Promise<boolean> {
-  const { status } = await Notifications.getPermissionsAsync();
-  return status === "granted" && Live.isEnabled();
+  return Live.notificationsAllowed() && Live.isEnabled();
 }
 
 export async function enableNotifications(): Promise<{ ok: boolean; reason?: string; battery?: boolean }> {
   if (!Live.available) return { ok: false, reason: "Live alerts need the Android app." };
-  let { status } = await Notifications.getPermissionsAsync();
-  if (status !== "granted") status = (await Notifications.requestPermissionsAsync()).status;
-  if (status !== "granted") return { ok: false, reason: "Notifications were not allowed. Turn them on in Android Settings → Apps → KorouX → Notifications." };
-  await ensureChannels();
+  const status = await askPermission();
+  if (status === "blocked") Live.openNotificationSettings();
+  if (status !== "granted") return { ok: false, reason: "Notifications are off for KorouX. Allow them in Android Settings → Apps → KorouX → Notifications, then tap Enable again." };
+  ensureChannels();
   const token = getToken();
   if (!token) return { ok: false, reason: "Please sign in again." };
   Live.start(API_URL, token);
@@ -56,8 +49,7 @@ export async function enableNotifications(): Promise<{ ok: boolean; reason?: str
 export async function resumeLiveAlerts() {
   const token = getToken();
   if (!Live.available || !token || !Live.isEnabled()) return;
-  const { status } = await Notifications.getPermissionsAsync();
-  if (status === "granted") Live.start(API_URL, token);
+  if (Live.notificationsAllowed()) Live.start(API_URL, token);
 }
 
 export const stopLiveAlerts = () => Live.stop();

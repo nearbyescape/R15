@@ -13,6 +13,9 @@ interface Native {
   setAppVisible(visible: boolean): void;
   isIgnoringBatteryOptimizations(): boolean;
   requestIgnoreBatteryOptimizations(): void;
+  ensureChannels(): void;
+  notificationsAllowed(): boolean;
+  openNotificationSettings(): void;
 }
 
 const N = requireOptionalNativeModule<Native>("KorouxLive");
@@ -25,3 +28,6 @@ export const isEnabled = () => N?.isEnabled() ?? false;
 export const setAppVisible = (visible: boolean) => N?.setAppVisible(visible);
 export const isIgnoringBatteryOptimizations = () => N?.isIgnoringBatteryOptimizations() ?? true;
 export const requestIgnoreBatteryOptimizations = () => N?.requestIgnoreBatteryOptimizations();
+export const ensureChannels = () => N?.ensureChannels();
+export const notificationsAllowed = () => N?.notificationsAllowed() ?? false;
+export const openNotificationSettings = () => N?.openNotificationSettings();

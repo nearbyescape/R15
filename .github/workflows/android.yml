@@ -68,6 +68,14 @@ jobs:
           NODE_ENV: production
         run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
 
+      - name: Check the APK contains no Firebase / Google push code
+        run: |
+          if unzip -l android/app/build/outputs/apk/release/app-release.apk | grep -iE "firebase|google/android/gms|c2dm"; then
+            echo "::error::Firebase or Google push code found in the APK. KorouX must stay Firebase-free."; exit 1
+          fi
+          unzip -p android/app/build/outputs/apk/release/app-release.apk classes*.dex | grep -aqiE "com/google/firebase" \
+            && { echo "::error::Firebase classes found in the APK."; exit 1; } || echo "No Firebase: OK"
+
       - name: Name the APK
         run: |
           v=$(node -p "require('./app.json').expo.version")
