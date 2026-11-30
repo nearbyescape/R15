@@ -29,8 +29,8 @@ class ExpoPush:
         self.store, self.log, self.sizer = store, log, sizer
         self.client = httpx.Client(timeout=10.0)
 
-    def send(self, events: list[dict]) -> int:
-        tokens = self.store.tokens_by_user()
+    def send(self, events: list[dict], only_user: str | None = None) -> int:
+        tokens = [(t, u) for t, u in self.store.tokens_by_user() if only_user is None or u == only_user]
         if not tokens:
             self.log.emit("notify", f"{len(events)} signal(s) ready; no devices have enabled notifications yet")
             return 0

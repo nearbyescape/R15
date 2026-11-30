@@ -17,5 +17,5 @@ live = ["fastapi==0.115.6", "uvicorn[standard]==0.32.1", "httpx==0.28.1", "Pillo
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
-[tool.setuptools]
-packages = ["trader"]
+[tool.setuptools.packages.find]
+include = ["trader*"]

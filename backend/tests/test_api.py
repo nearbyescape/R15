@@ -11,7 +11,18 @@ from fastapi.testclient import TestClient  # noqa: E402
 from trader.live import api  # noqa: E402
 from trader.live.auth import COOKIE, SESSION_SECONDS  # noqa: E402
 
+import pytest  # noqa: E402
+
 api.auth.create_user("boss", "supersecret1", "super_admin")
+
+
+@pytest.fixture(autouse=True)
+def _no_captcha_throttle():
+    """Most tests fetch many captchas; the throttle itself is tested separately."""
+    api.captcha_throttle.max = 10**6
+    yield
+    api.captcha_throttle.max = 20
+    api.captcha_throttle.success("ip:testclient")
 
 
 def _solve(c):
@@ -113,3 +124,46 @@ def test_security_headers_on_every_response():
             assert h["x-frame-options"] == "DENY" and h["x-content-type-options"] == "nosniff"
             assert "frame-ancestors 'none'" in h["content-security-policy"]
             assert h["cache-control"] == "no-store"
+
+
+def test_wrong_captcha_cannot_lock_a_username():
+    with TestClient(api.app) as c:
+        for _ in range(6):
+            c.post("/api/auth/login", json={"username": "boss", "password": "x", "captcha_id": "nope", "captcha": "AAAAA", "ready": True})
+        assert api.limiter.locked("user:boss") == 0          # the account itself is never locked by captcha noise
+        assert api.limiter.locked("ip:testclient") > 0        # the noisy client is
+        api.limiter.success("ip:testclient")
+
+
+def test_test_alert_reaches_only_the_caller(monkeypatch):
+    sent = []
+
+    class _Resp:
+        def raise_for_status(self): pass
+        def json(self): return {"data": [{"status": "ok"}]}
+
+    monkeypatch.setattr(api.push.client, "post", lambda url, json, headers: sent.extend(json) or _Resp())
+    api.store.add_token("ExponentPushToken[boss]", "ios", 1, "boss")
+    api.store.add_token("ExponentPushToken[other]", "android", 1, "someone-else")
+    with TestClient(api.app) as c:
+        _login(c)
+        assert c.post("/api/push/test").json()["ok"]
+    assert [m["to"] for m in sent] == ["ExponentPushToken[boss]"]
+    api.store.disable_token("ExponentPushToken[boss]")
+    api.store.disable_token("ExponentPushToken[other]")
+
+
+def test_sign_ins_stay_out_of_the_shared_activity_feed():
+    with TestClient(api.app) as c:
+        _login(c)
+        shared = " ".join(e["message"] for e in c.get("/api/activity?limit=2000").json())
+        assert "signed in" not in shared
+        admin = " ".join(e["message"] for e in c.get("/api/admin/activity").json())
+        assert "boss signed in" in admin
+
+
+def test_captcha_issuance_is_throttled_per_ip():
+    api.captcha_throttle.max = 20
+    with TestClient(api.app) as c:
+        codes = [c.get("/api/auth/captcha").status_code for _ in range(22)]
+    assert codes[:20] == [200] * 20 and codes[-1] == 429

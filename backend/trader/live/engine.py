@@ -158,7 +158,7 @@ class Engine:
         n = int(b.label.split(":")[1])
         h = hold.get(n) or hold.get("all") or {"median": 72.0, "p75": 120.0, "p90": 200.0, "count": 0}
         opened = _ts(b.t[b.i_entry])
-        risk_now = b.qty * max(0.0, b.pos * (b.mark - b.stop))
+        risk_now = b.qty * max(0.0, b.pos * (b.px - b.stop))     # realised loss vs entry if the stop is hit
         return {"hold_median_h": h["median"], "hold_p75_h": h["p75"], "hold_p90_h": h["p90"], "hold_sample": h["count"],
                 "typical_exit": opened + int(h["median"] * 3600), "review_by": opened + int(h["p90"] * 3600),
                 "next_stop_update": next_close, "risk_to_stop": float(risk_now),
@@ -182,7 +182,7 @@ class Engine:
         return {"label": b.label, "asset": a, "symbol": SYMBOLS[a], "sleeve": int(n),
                 "side": "LONG" if b.pos > 0 else "SHORT", "entry": b.px, "stop": b.stop, "mark": b.mark,
                 "qty": qty, "notional": qty * b.mark, "pnl": pnl, "r": pnl / risk0 if risk0 else 0.0,
-                "opened": _ts(b.t[b.i_entry]), "bars_held": b.held}
+                "risk0": risk0, "opened": _ts(b.t[b.i_entry]), "bars_held": b.held}
 
     def _diff(self, old: dict, new: dict, trades: pd.DataFrame, scale: float) -> list[dict]:
         ts = now_ms()
@@ -199,8 +199,10 @@ class Engine:
                                    f"{pd.Timestamp(o['expires'], unit='s', tz='UTC'):%H:%M} UTC"})
         if first:
             return ev
+        reopened = {label for label, p in newpos.items()
+                    if label in oldpos and oldpos[label].get("opened") not in (None, p.get("opened"))}
         for label, p in newpos.items():
-            if label not in oldpos:
+            if label not in oldpos or label in reopened:
                 ev.append({"ts": ts, "type": "FILLED", "asset": p["asset"], "label": label, **p,
                            "title": f"{p['side']} {DISPLAY[p['asset']]} filled at {p['entry']:,.2f}",
                            "body": f"Stop {p['stop']:,.2f} · typical hold {p['hold_median_h'] / 24:.1f} days · "
@@ -212,9 +214,13 @@ class Engine:
                            "body": f"New stop {p['stop']:,.2f} (was {oldpos[label]['stop']:,.2f}) · "
                                    f"open P&L {p['r']:+.2f}R"})
         for label, p in oldpos.items():
-            if label in newpos:
+            if label in newpos and label not in reopened:
                 continue
-            t = trades[trades.label == label].tail(1)
+            t = trades[trades.label == label]
+            if "opened" in p and len(t) and "entry_time" in t:   # the trade that was open at the previous cycle
+                same = t[t.entry_time.map(_ts) == p["opened"]]
+                t = same if len(same) else t
+            t = t.tail(1)
             ex = float(t.exit.iloc[0]) if len(t) else p["mark"]
             r = float(t.r_multiple.iloc[0]) if len(t) else 0.0
             reason = str(t.reason.iloc[0]) if len(t) else "closed"
@@ -222,7 +228,8 @@ class Engine:
                        "r": r, "reason": reason,
                        "title": f"{DISPLAY[p['asset']]} {p['side'].lower()} closed · {r:+.2f}R",
                        "body": f"Exit {ex:,.2f} ({reason}) · entry {p['entry']:,.2f}"})
-        return ev
+        order = {"CLOSED": 0, "STOP_MOVE": 1, "FILLED": 2, "ORDER": 3}
+        return sorted(ev, key=lambda e: order.get(e["type"], 9))
 
     # ------------------------------------------------------------------------------- views
     def _build_charts(self, bars, sigs, books, trades, state, n=300):

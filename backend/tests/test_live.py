@@ -1,5 +1,7 @@
 import tempfile
 
+import pytest
+
 import pandas as pd
 
 from trader.live.engine import Engine
@@ -67,3 +69,28 @@ def test_holding_stats_per_sleeve():
     assert h[20]["median"] == 7.5 * 4 and h[20]["count"] == 6
     assert h[100]["median"] == 30 * 4 and h[100]["p90"] > h[100]["median"]
     assert h["all"]["count"] == 11
+
+
+def test_reopened_sleeve_is_closed_plus_filled_not_stop_move():
+    eng = _engine()
+    old_p = {**_pos("BTC:20", 95.0), "opened": 1000}
+    new_p = {**_pos("BTC:20", 120.0, side="SHORT"), "opened": 9000}
+    trades = pd.DataFrame([{"label": "BTC:20", "entry_time": pd.Timestamp(1000, unit="s", tz="UTC"),
+                            "exit": 94.0, "r_multiple": -1.0, "reason": "stop"}])
+    ev = eng._diff({"positions": {"BTC:20": old_p}, "pending": {}}, {"positions": {"BTC:20": new_p}, "pending": {}}, trades, 1.0)
+    assert [e["type"] for e in ev] == ["CLOSED", "FILLED"]
+    assert ev[0]["exit"] == 94.0 and ev[0]["r"] == -1.0
+
+
+def test_loss_if_stopped_is_measured_from_entry():
+    from trader import backtest as bt
+    idx = pd.date_range("2024-01-01", periods=4, freq="4h", tz="UTC")
+    df = pd.DataFrame({"open": [100, 100, 100, 100], "high": [100, 101, 99, 98], "low": [100, 99, 96, 96],
+                       "close": [100, 100, 97, 97], "volume": 1.0}, index=idx)
+    sig = pd.DataFrame({"entry": [1, 0, 0, 0], "exit_long": False, "exit_short": False, "stop_dist": 5.0,
+                        "trail_dist": float("nan"), "target_dist": float("nan")}, index=idx)
+    book = bt.Book(df, sig, bt.Costs(fee=0, slippage_bps=0, funding_8h=0), label="BTC:20")
+    bt.run_portfolio([book], close_at_end=False)
+    g = Engine._guidance(book, {}, 0)
+    assert book.pos == 1 and book.mark == 97
+    assert g["risk_to_stop"] == pytest.approx(book.qty * 5)      # entry 100 - stop 95, not mark 97 - stop 95

@@ -15,7 +15,9 @@ import pandas as pd
 
 from trader.data import cme_open, download_binance, download_implied_vol, load_implied_vol, resample
 from trader.live.activity import ActivityLog
-from trader.live.system import ASSETS, BAR_HOURS, SYMBOLS
+from trader.live.system import ASSETS, BAR_HOURS, PAPER_START, SYMBOLS
+
+WARMUP_DAYS = 60          # EMA200 on 4h bars needs ~34 days; Donchian-100 ~17 days
 
 FAPI = "https://fapi.binance.com/fapi/v1/klines"
 CME_ASSETS = {"GOLD", "SILVER"}
@@ -30,9 +32,8 @@ def _klines_to_df(rows: list) -> pd.DataFrame:
 
 
 class MarketData:
-    def __init__(self, log: ActivityLog, history_days: int = 700):
+    def __init__(self, log: ActivityLog):
         self.log = log
-        self.history_days = history_days
         self.client = httpx.Client(timeout=10.0, headers={"User-Agent": "koroux/1.0"})
         self.source = "unknown"
         self._iv_at = 0.0
@@ -40,7 +41,9 @@ class MarketData:
     # ---------------------------------------------------------------------------------- REST
     def _fapi(self, symbol: str, interval: str) -> pd.DataFrame:
         step_ms = {"1h": 3_600_000, "4h": 14_400_000}[interval]
-        start = int((time.time() - self.history_days * 86400) * 1000)
+        # Always from before PAPER_START, so every cycle replays the paper account from the same start
+        # (a rolling window would eventually overtake it and make positions drift between cycles).
+        start = int((pd.Timestamp(PAPER_START, tz="UTC") - pd.Timedelta(days=WARMUP_DAYS)).timestamp() * 1000)
         frames, cursor = [], start
         while True:
             r = self.client.get(FAPI, params={"symbol": symbol, "interval": interval, "startTime": cursor, "limit": 1500})

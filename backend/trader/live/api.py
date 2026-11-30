@@ -30,12 +30,14 @@ from trader.live.push import ExpoPush
 from trader.live.store import Store
 from trader.live.system import ASSETS, BAR_HOURS, DISPLAY, LOOKBACKS, PRODUCT_NAME, RISK_LEVELS, SYMBOLS
 
-log = ActivityLog()
+log = ActivityLog()                 # engine activity: shared with every signed-in user
+admin_log = ActivityLog(maxlen=1000)  # sign-ins, invites, devices, settings: super admin only, never broadcast
 store = Store(os.environ.get("KX_DB"))
 auth = Auth(store)
 captcha = Captcha()
+captcha_throttle = RateLimiter(max_failures=20, window=60, lockout=60)   # captcha issuance per IP
 limiter = RateLimiter()
-SIZE_FIELDS = ("qty", "notional", "risk_usdt", "pnl", "risk_to_stop")
+SIZE_FIELDS = ("qty", "notional", "risk_usdt", "pnl", "risk_to_stop", "risk0")
 
 
 def user_scale(username: str | None) -> float:
@@ -63,7 +65,7 @@ def bootstrap_admin() -> None:
     u, p = os.environ.get("KX_ADMIN_USER"), os.environ.get("KX_ADMIN_PASSWORD")
     if u and p and not auth.has_super_admin():
         auth.create_user(u, p, "super_admin")
-        log.emit("auth", f"super admin '{u}' created from environment")
+        admin_log.emit("auth", f"super admin '{u}' created from environment")
 
 
 bootstrap_admin()
@@ -77,10 +79,12 @@ class Hub:
         self.clients: dict[WebSocket, str] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
 
-    def publish(self, msg: dict, per_user=None) -> None:
+    def publish(self, msg: dict, per_user=None, only_user: str | None = None) -> None:
         if self.loop is None:
             return
         for ws, user in list(self.clients.items()):
+            if only_user is not None and user != only_user:
+                continue
             out = per_user(user, msg) if per_user else msg
             asyncio.run_coroutine_threadsafe(self._send(ws, out), self.loop)
 
@@ -203,8 +207,15 @@ def health():
 
 
 @app.get("/api/auth/captcha")
-def get_captcha():
-    return captcha.new()
+def get_captcha(request: Request):
+    key = f"ip:{_ip(request)}"
+    if captcha_throttle.locked(key):
+        raise HTTPException(429, "Too many captcha requests. Wait a minute.")
+    captcha_throttle.fail(key)                     # counts issuances: 20 per minute per IP
+    try:
+        return captcha.new()
+    except OverflowError:
+        raise HTTPException(503, "Too many pending captchas. Try again shortly.")
 
 
 class Login(BaseModel):
@@ -217,13 +228,14 @@ class Login(BaseModel):
 
 @app.post("/api/auth/login")
 def login(body: Login, request: Request, response: Response):
-    keys = (f"user:{body.username.lower()}", f"ip:{_ip(request)}")
+    ip_key = f"ip:{_ip(request)}"
+    keys = (f"user:{body.username.lower()}", ip_key)
     if (wait := limiter.locked(*keys)) > 0:
         raise HTTPException(429, f"Too many attempts. Try again in {wait // 60 + 1} minutes.")
     if not body.ready:
         raise HTTPException(400, "Please confirm you are ready for the trade.")
     if not captcha.verify(body.captcha_id, body.captcha):
-        limiter.fail(*keys)
+        limiter.fail(ip_key)          # never the username: otherwise anyone could lock any account without solving it
         raise HTTPException(400, "The captcha didn't match. A new one has been loaded.")
     user = auth.authenticate(body.username, body.password)
     if not user:
@@ -232,7 +244,7 @@ def login(body: Login, request: Request, response: Response):
     limiter.success(*keys)
     token = auth.create_session(user["username"], request.headers.get("user-agent", ""))
     _set_cookie(response, token, request)
-    log.emit("auth", f"{user['username']} signed in")
+    admin_log.emit("auth", f"{user['username']} signed in")
     return {"user": user, "token": token, "expires_in": SESSION_SECONDS}
 
 
@@ -257,7 +269,7 @@ def join(body: Join, request: Request):
     except AuthError as e:
         limiter.fail(*keys)
         raise HTTPException(400, str(e))
-    log.emit("auth", f"invited user '{u['username']}' joined (invited by {u['invited_by']})")
+    admin_log.emit("auth", f"invited user '{u['username']}' joined (invited by {u['invited_by']})")
     return {"ok": True, "username": u["username"]}
 
 
@@ -337,7 +349,8 @@ async def update_settings(s: Settings, user: dict = Depends(current_user)):
         if s.risk_level not in RISK_LEVELS:
             raise HTTPException(400, f"risk_level must be one of {list(RISK_LEVELS)}")
         store.update_settings(risk_level=s.risk_level)
-        log.emit("settings", f"risk level set to {s.risk_level} by {user['username']}")
+        admin_log.emit("settings", f"risk level set to {s.risk_level} by {user['username']}")
+        log.emit("settings", f"platform risk level set to {s.risk_level}")
         asyncio.create_task(asyncio.to_thread(run_cycle))
     return {"equity": auth.user(user["username"])["equity"], **store.settings()}
 
@@ -350,7 +363,7 @@ class Token(BaseModel):
 @app.post("/api/push/register")
 def register(t: Token, user: dict = Depends(current_user)):
     store.add_token(t.token, t.platform, now_ms(), user["username"])
-    log.emit("notify", f"{user['username']} enabled notifications on {t.platform}")
+    admin_log.emit("notify", f"{user['username']} enabled notifications on {t.platform}")
     return {"ok": True}
 
 
@@ -364,8 +377,8 @@ def unregister(t: Token, user: dict = Depends(current_user)):
 async def push_test(user: dict = Depends(current_user)):
     ev = {"ts": now_ms(), "type": "TEST", "asset": "BTC", "label": "TEST", "demo": True,
           "title": "KorouX test alert", "body": "This is how a new signal will sound and look."}
-    hub.publish({"type": "signal", "event": ev})
-    sent = await asyncio.to_thread(push.send, [ev])
+    hub.publish({"type": "signal", "event": ev}, only_user=user["username"])      # only the caller's screens
+    sent = await asyncio.to_thread(push.send, [ev], user["username"])            # and only the caller's devices
     return {"ok": True, "sent": sent}
 
 
@@ -384,13 +397,18 @@ class NewInvite(BaseModel):
 @app.post("/api/admin/invites")
 def new_invite(body: NewInvite, admin: dict = Depends(super_admin)):
     inv = auth.create_invite(admin["username"], body.days, body.note)
-    log.emit("auth", f"invite created by {admin['username']} ({body.note or 'no note'})")
+    admin_log.emit("auth", f"invite created by {admin['username']} ({body.note or 'no note'})")
     return inv
 
 
 @app.get("/api/admin/invites")
 def list_invites(admin: dict = Depends(super_admin)):
     return auth.invites()
+
+
+@app.get("/api/admin/activity")
+def admin_activity(limit: int = 200, admin: dict = Depends(super_admin)):
+    return admin_log.recent(min(limit, 1000))
 
 
 @app.get("/api/admin/users")

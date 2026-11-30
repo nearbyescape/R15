@@ -56,7 +56,7 @@ export function useDashboard() {
     return connectEngine((m) => {
       if (m.type === "hello") {
         setActivity((m.activity as Activity[]).map((a) => ({ ...a, origin: "engine" as const })));
-        if (m.overview?.markets) setOverview(m.overview);
+        if (m.overview?.markets) setOverview((prev) => mergeOverview(prev, m.overview));
       } else if (m.type === "activity") {
         pushActivity([{ ...m.event, origin: "engine" }]);
       } else if (m.type === "signal") {
@@ -64,7 +64,7 @@ export function useDashboard() {
         setSignals((s) => [ev, ...s].slice(0, 60));
         notify(ev.title, ev.body);
       } else if (m.type === "cycle") {
-        setOverview(m.overview);
+        setOverview((prev) => mergeOverview(prev, m.overview));
         loadAll();
       }
     }, setEngineUp);
@@ -107,8 +107,7 @@ export function useDashboard() {
     if (!t) return p;
     const dir = p.side === "LONG" ? 1 : -1;
     const pnl = dir * p.qty * (t.price - p.entry);
-    const risk0 = Math.abs(p.entry - p.stop) * p.qty || 1;
-    return { ...p, mark: t.price, pnl, r: pnl / risk0 };
+    return { ...p, mark: t.price, pnl, r: p.risk0 ? pnl / p.risk0 : p.r };   // R vs the initial risk, not the moved stop
   }), [positions, ticks]);
 
   return { overview, signals, positions: livePositions, orders, performance, charts, activity, ticks, engineUp,
@@ -134,4 +133,9 @@ function watchMessage(asset: string, px: number, c: ChartData | undefined, posit
     parts.push(`${mine.length} open, nearest stop ${(Math.abs(nearest.stop - px) / px * 100).toFixed(2)}% away`);
   }
   return parts.join(" · ");
+}
+
+/** WebSocket overviews are global; keep this user's own settings (capital) from the REST overview. */
+function mergeOverview(prev: Overview | null, next: Overview): Overview {
+  return { ...next, settings: { ...next.settings, equity: prev?.settings?.equity ?? next.settings?.equity } };
 }

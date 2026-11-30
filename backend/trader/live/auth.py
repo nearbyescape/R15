@@ -188,8 +188,8 @@ class Captcha:
     """Self-hosted captcha rendered server-side as a PNG (rotated, warped characters with noise), so the
     answer never appears as text in the page."""
 
-    def __init__(self, ttl: int = 300):
-        self.ttl = ttl
+    def __init__(self, ttl: int = 300, max_items: int = 5000):
+        self.ttl, self.max_items = ttl, max_items
         self._items: dict[str, tuple[str, float]] = {}
         self._lock = threading.Lock()
 
@@ -200,6 +200,8 @@ class Captcha:
         now = time.time()
         with self._lock:
             self._items = {k: v for k, v in self._items.items() if v[1] > now}
+            if len(self._items) >= self.max_items:
+                raise OverflowError("captcha store full")
             self._items[cid] = (answer, now + self.ttl)
         return {"id": cid, "image": self._png(answer, rnd), "expires_in": self.ttl}
 
@@ -264,6 +266,9 @@ class RateLimiter:
     def fail(self, *keys: str) -> None:
         now = time.time()
         with self._lock:
+            if len(self._fails) > 50_000:                         # bound memory under key-spraying
+                self._fails = {k: v for k, v in self._fails.items() if v and v[-1] > now - self.window}
+                self._locked = {k: v for k, v in self._locked.items() if v > now}
             for k in keys:
                 f = [t for t in self._fails.get(k, []) if t > now - self.window] + [now]
                 self._fails[k] = f

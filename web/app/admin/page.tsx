@@ -22,12 +22,14 @@ export default function Admin() {
   const [nu, setNu] = useState({ username: "", password: "" });
   const [msg, setMsg] = useState("");
   const [level, setLevel] = useState("standard");
+  const [events, setEvents] = useState<{ ts: number; stage: string; message: string }[]>([]);
   const load = useCallback(async () => {
     const m = await get<Me>("/api/auth/me");
     if (m.role !== "super_admin") { window.location.replace("/"); return; }
     setMe(m);
-    const [u, i, ov] = await Promise.all([get<U[]>("/api/admin/users"), get<Inv[]>("/api/admin/invites"), get<any>("/api/overview")]);
-    setUsers(u); setInvites(i); setLevel(ov.settings?.risk_level ?? "standard");
+    const [u, i, ov, ev] = await Promise.all([get<U[]>("/api/admin/users"), get<Inv[]>("/api/admin/invites"), get<any>("/api/overview"),
+      get<{ ts: number; stage: string; message: string }[]>("/api/admin/activity?limit=100")]);
+    setUsers(u); setInvites(i); setLevel(ov.settings?.risk_level ?? "standard"); setEvents(ev.slice().reverse());
   }, []);
   useEffect(() => { load().catch(() => undefined); }, [load]);
   const copy = (text: string, key: string) => { navigator.clipboard?.writeText(text).catch(() => undefined); setCopied(key); setTimeout(() => setCopied(""), 1500); };
@@ -106,6 +108,20 @@ export default function Admin() {
           <button key={k} onClick={() => saveLevel(k)} className={`rounded-2xl border p-4 text-left transition ${level === k ? "border-transparent bg-[#121319] text-white" : "border-line hover:border-body"}`}>
             <div className="font-extrabold">{t}</div><div className={`text-xs ${level === k ? "text-lime" : "text-muted"}`}>{d}</div></button>))}
         </div>
+      </motion.section>
+      <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="card p-6">
+        <h2 className="text-xl font-extrabold">Sign-ins and admin events</h2>
+        <p className="text-sm text-body">Private to the super admin; other users never see this.</p>
+        <ul className="scroll-thin mt-4 max-h-80 space-y-1.5 overflow-y-auto text-sm">
+          {events.map((e, k) => (
+            <li key={k} className="flex gap-3 rounded-xl px-2 py-1.5 hover:bg-soft">
+              <span className="num shrink-0 text-xs text-muted">{new Date(e.ts).toLocaleString()}</span>
+              <span className="pill h-fit shrink-0 bg-soft px-2 py-0.5 text-[11px] font-bold text-body">{e.stage}</span>
+              <span>{e.message}</span>
+            </li>
+          ))}
+          {!events.length && <li className="text-muted">Nothing yet.</li>}
+        </ul>
       </motion.section>
     </main>
   );

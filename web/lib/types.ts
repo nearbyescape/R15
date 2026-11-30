@@ -7,7 +7,7 @@ export interface Overview { settings: { equity: number; risk_level: string }; so
 export interface Activity { id: number | string; ts: number; stage: string; message: string; asset?: string | null;
   duration_ms?: number | null; level: "info" | "warn" | "error"; origin?: "engine" | "live" }
 export interface Position { label: string; asset: Asset; symbol: string; sleeve: number; side: "LONG" | "SHORT";
-  entry: number; stop: number; mark: number; qty: number; notional: number; pnl: number; r: number; opened: number;
+  entry: number; stop: number; mark: number; qty: number; notional: number; pnl: number; r: number; risk0: number; opened: number;
   bars_held: number; hold_median_h: number; hold_p75_h: number; hold_p90_h: number; hold_sample: number;
   typical_exit: number; review_by: number; next_stop_update: number; risk_to_stop: number; locked_in: boolean }
 export interface Order { label: string; asset: Asset; symbol: string; sleeve: number; side: "LONG" | "SHORT";

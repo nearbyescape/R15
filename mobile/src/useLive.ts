@@ -45,14 +45,14 @@ export function useLive(onSignal?: (e: SignalEvent) => void) {
   useEffect(() => {
     load();
     return connectEngine((m) => {
-      if (m.type === "hello") { setActivity((m.activity as Activity[]).map((a) => ({ ...a, origin: "engine" as const }))); if (m.overview?.markets) setOverview(m.overview); }
+      if (m.type === "hello") { setActivity((m.activity as Activity[]).map((a) => ({ ...a, origin: "engine" as const }))); if (m.overview?.markets) setOverview((prev) => mergeOverview(prev, m.overview)); }
       else if (m.type === "activity") push([{ ...m.event, origin: "engine" }]);
       else if (m.type === "signal") {
         const ev = m.event as SignalEvent;
         setSignals((s) => [ev, ...s].slice(0, 60));
         playSignal(); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
         onSignalRef.current?.(ev);
-      } else if (m.type === "cycle") { setOverview(m.overview); load(); }
+      } else if (m.type === "cycle") { setOverview((prev) => mergeOverview(prev, m.overview)); load(); }
     }, setEngineUp);
   }, [load, push]);
 
@@ -81,7 +81,7 @@ export function useLive(onSignal?: (e: SignalEvent) => void) {
   const livePositions = useMemo(() => positions.map((p) => {
     const t = ticks[p.asset]; if (!t) return p;
     const pnl = (p.side === "LONG" ? 1 : -1) * p.qty * (t.price - p.entry);
-    return { ...p, mark: t.price, pnl, r: pnl / (Math.abs(p.entry - p.stop) * p.qty || 1) };
+    return { ...p, mark: t.price, pnl, r: p.risk0 ? pnl / p.risk0 : p.r };   // R vs the initial risk
   }), [positions, ticks]);
 
   return { overview, signals, positions: livePositions, orders, performance, charts, activity, ticks, klines, engineUp, feed, stats, reload: load };
@@ -100,4 +100,9 @@ function watch(asset: string, px: number, c: ChartData | undefined, positions: P
   const mine = positions.filter((p) => p.asset === asset);
   if (mine.length) { const n = mine.reduce((a, b) => (Math.abs(b.stop - px) < Math.abs(a.stop - px) ? b : a)); parts.push(`stop ${(Math.abs(n.stop - px) / px * 100).toFixed(2)}% away`); }
   return parts.join(" · ");
+}
+
+/** WebSocket overviews are global; keep this user's own settings (capital) from the REST overview. */
+function mergeOverview(prev: Overview | null, next: Overview): Overview {
+  return { ...next, settings: { ...next.settings, equity: prev?.settings?.equity ?? next.settings?.equity } };
 }

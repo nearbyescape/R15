@@ -12,7 +12,11 @@ export function SettingsDialog({ open, onClose, settings, onSaved, isAdmin }: {
   const [equity, setEquity] = useState(String(settings?.equity ?? 10000));
   const [level, setLevel] = useState(settings?.risk_level ?? "standard");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (settings) { setEquity(String(settings.equity)); setLevel(settings.risk_level); } }, [settings]);
+  useEffect(() => {
+    if (!settings) return;
+    if (Number.isFinite(settings.equity)) setEquity(String(settings.equity));
+    if (settings.risk_level) setLevel(settings.risk_level);
+  }, [settings]);
   const save = async () => {
     setBusy(true);
     try { await send("/api/settings", "PUT", isAdmin ? { equity: Number(equity), risk_level: level } : { equity: Number(equity) }); onSaved(); onClose(); }
