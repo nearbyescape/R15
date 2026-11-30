@@ -37,6 +37,7 @@ def main():
     sub.add_parser("refine", help="round-2 research refinements, pre-registered")
     sub.add_parser("recent", help="recent-regime study with locked holdout")
     sub.add_parser("moretrades", help="ideas that add trades without losing profit")
+    sub.add_parser("expand", help="four pre-registered ideas for more trades / profit on the live system")
     a = ap.parse_args()
 
     if a.cmd == "download":
@@ -79,3 +80,6 @@ def main():
     elif a.cmd == "moretrades":
         from trader.moretrades import moretrades_report
         print(f"Report: {moretrades_report(REPORTS_DIR / f'moretrades-{date.today().isoformat()}.md')}")
+    elif a.cmd == "expand":
+        from trader.expand import expand_report
+        print(f"Report: {expand_report(REPORTS_DIR / f'expand-{date.today().isoformat()}.md')}")
