@@ -77,6 +77,7 @@ class Hub:
 
     def __init__(self):
         self.clients: dict[WebSocket, str] = {}
+        self.signals_only: set[WebSocket] = set()      # phones' background connections: signals + pings only
         self.loop: asyncio.AbstractEventLoop | None = None
 
     def publish(self, msg: dict, per_user=None, only_user: str | None = None) -> None:
@@ -84,6 +85,8 @@ class Hub:
             return
         for ws, user in list(self.clients.items()):
             if only_user is not None and user != only_user:
+                continue
+            if ws in self.signals_only and msg.get("type") != "signal":
                 continue
             out = per_user(user, msg) if per_user else msg
             asyncio.run_coroutine_threadsafe(self._send(ws, out), self.loop)
@@ -93,6 +96,10 @@ class Hub:
             await ws.send_json(msg)
         except Exception:
             self.clients.pop(ws, None)
+            self.signals_only.discard(ws)
+
+    def live_count(self) -> int:
+        return len(self.clients)
 
 
 hub = Hub()
@@ -103,6 +110,8 @@ def run_cycle() -> list[dict]:
     events = engine.cycle()
     for e in events:
         hub.publish({"type": "signal", "event": e}, per_user=lambda u, m: {**m, "event": scaled(m["event"], user_scale(u))})
+    if events:
+        log.emit("notify", f"{len(events)} signal(s) delivered live to {hub.live_count()} connected app/web session(s)")
     hub.publish({"type": "cycle", "overview": engine.overview})
     return events
 
@@ -300,9 +309,10 @@ def overview(user: dict = Depends(current_user)):
 
 
 @app.get("/api/signals")
-def signals(limit: int = 50, user: dict = Depends(current_user)):
+def signals(limit: int = 50, after_id: int | None = None, user: dict = Depends(current_user)):
+    """Newest first. after_id returns only events newer than that id (the phone's catch-up after a gap)."""
     k = user_scale(user["username"])
-    return [scaled(e, k) for e in store.events(min(limit, 500))]
+    return [scaled(e, k) for e in store.events(min(limit, 500), after_id)]
 
 
 @app.get("/api/positions")
@@ -376,7 +386,7 @@ def unregister(t: Token, user: dict = Depends(current_user)):
 @app.post("/api/push/test")
 async def push_test(user: dict = Depends(current_user)):
     ev = {"ts": now_ms(), "type": "TEST", "asset": "BTC", "label": "TEST", "demo": True,
-          "title": "KorouX test alert", "body": "This is how a new signal will sound and look."}
+          "title": "KorouX test alert", "body": "This is how a new order will sound and look."}
     hub.publish({"type": "signal", "event": ev}, only_user=user["username"])      # only the caller's screens
     sent = await asyncio.to_thread(push.send, [ev], user["username"])            # and only the caller's devices
     return {"ok": True, "sent": sent}
@@ -449,9 +459,15 @@ async def ws(websocket: WebSocket):
         await websocket.close(code=4401)
         return
     hub.clients[websocket] = user["username"]
+    if websocket.query_params.get("mode") == "signals":
+        hub.signals_only.add(websocket)
     try:
-        await websocket.send_json({"type": "hello", "activity": log.recent(150), "overview": engine.overview,
-                                   "user": user["username"]})
+        if websocket in hub.signals_only:
+            last = store.events(1)
+            await websocket.send_json({"type": "hello", "user": user["username"], "last_id": last[0]["id"] if last else 0})
+        else:
+            await websocket.send_json({"type": "hello", "activity": log.recent(150), "overview": engine.overview,
+                                       "user": user["username"]})
         while True:
             if await websocket.receive_text() == "ping":
                 await websocket.send_json({"type": "pong", "ts": now_ms()})
@@ -459,6 +475,7 @@ async def ws(websocket: WebSocket):
         pass
     finally:
         hub.clients.pop(websocket, None)
+        hub.signals_only.discard(websocket)
 
 
 # --------------------------------------------------------------------------------- web app (same origin)

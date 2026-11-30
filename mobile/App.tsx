@@ -1,12 +1,13 @@
 import { Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold, useFonts } from "@expo-google-fonts/manrope";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Image, Pressable, View, useColorScheme } from "react-native";
+import { Alert, AppState, BackHandler, Image, Linking, Pressable, View, useColorScheme } from "react-native";
 import Animated, { FadeIn, FadeInUp, FadeOutUp, useAnimatedStyle, withSpring } from "react-native-reanimated";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { get, send, setOnAuthLost } from "./src/api";
 import { LiveDot, T } from "./src/components/ui";
-import { enableNotifications, notificationsGranted } from "./src/notifications";
+import { askBatteryExemption, batteryExempt, enableNotifications, notificationsOn, resumeLiveAlerts, setAppVisible,
+  stopLiveAlerts } from "./src/notifications";
 import { ChartScreen } from "./src/screens/ChartScreen";
 import { Home } from "./src/screens/Home";
 import { Login } from "./src/screens/Login";
@@ -36,7 +37,7 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }} edges={["top"]}>
-        {me ? <Main me={me} onSignOut={async () => { await send("/api/auth/logout", "POST").catch(() => undefined); await clearToken(); setMe(null); }} />
+        {me ? <Main me={me} onSignOut={async () => { stopLiveAlerts(); await send("/api/auth/logout", "POST").catch(() => undefined); await clearToken(); setMe(null); }} />
           : <Login onSignedIn={check} />}
       </SafeAreaView>
     </SafeAreaProvider>
@@ -50,10 +51,36 @@ function Main({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const [toast, setToast] = useState<SignalEvent | null>(null);
   const [notif, setNotif] = useState(false);
   const d = useLive((e) => { setToast(e); setTimeout(() => setToast(null), 4500); });
-  useEffect(() => { notificationsGranted().then(setNotif).catch(() => undefined); }, []);
+  const [battery, setBattery] = useState(true);
+  useEffect(() => {
+    resumeLiveAlerts().then(() => notificationsOn()).then(setNotif).catch(() => undefined);
+    setBattery(batteryExempt());
+    // The live service stays quiet while the app is open (the app plays the sound itself).
+    setAppVisible(AppState.currentState === "active");
+    const app = AppState.addEventListener("change", (st) => { setAppVisible(st === "active"); if (st === "active") setBattery(batteryExempt()); });
+    // Tapping a KorouX notification opens koroux://signals.
+    const open = (url?: string | null) => { if (url && url.includes("signals")) setTab("signals"); };
+    Linking.getInitialURL().then(open).catch(() => undefined);
+    const link = Linking.addEventListener("url", (e) => open(e.url));
+    return () => { app.remove(); link.remove(); };
+  }, []);
+  // Android back button: return to Home first, then let the system handle it.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (tab !== "home") { setTab("home"); return true; }
+      return false;
+    });
+    return () => sub.remove();
+  }, [tab]);
   const enable = async () => {
-    const r = await enableNotifications().catch((e) => ({ ok: false, reason: String(e) }));
-    if (r.ok) setNotif(true); else Alert.alert("Notifications", r.reason ?? "Could not enable notifications.");
+    const r: { ok: boolean; reason?: string; battery?: boolean } = await enableNotifications().catch((e) => ({ ok: false, reason: String(e) }));
+    if (!r.ok) { Alert.alert("Notifications", r.reason ?? "Could not enable notifications."); return; }
+    setNotif(true);
+    if (!r.battery) {
+      Alert.alert("Allow alerts while the phone sleeps",
+        "Android may pause KorouX in the background to save battery, which can delay alerts. Allow KorouX to run unrestricted so signals arrive instantly.",
+        [{ text: "Not now", style: "cancel" }, { text: "Allow", onPress: () => askBatteryExemption() }]);
+    }
   };
   const idx = TABS.findIndex(([k]) => k === tab);
   const [barW, setBarW] = useState(0);
@@ -73,6 +100,7 @@ function Main({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
         {tab === "signals" && <Signals d={d} notificationsOn={notif} onEnable={enable} />}
         {tab === "positions" && <Positions d={d} />}
         {tab === "settings" && <Settings me={me} notificationsOn={notif} onEnable={enable} onSignOut={onSignOut}
+          batteryOk={battery} onBattery={askBatteryExemption}
           equity={d.overview?.settings?.equity} riskLevel={d.overview?.settings?.risk_level} onSaved={d.reload} />}
       </Animated.View>
       {toast && (

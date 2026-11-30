@@ -167,3 +167,23 @@ def test_captcha_issuance_is_throttled_per_ip():
     with TestClient(api.app) as c:
         codes = [c.get("/api/auth/captcha").status_code for _ in range(22)]
     assert codes[:20] == [200] * 20 and codes[-1] == 429
+
+
+def test_signals_catch_up_after_id():
+    ids = [api.store.add_event({"ts": i, "type": "ORDER", "asset": "BTC", "label": f"BTC:{i}", "title": "t", "body": "b"})["id"]
+           for i in range(3)]
+    with TestClient(api.app) as c:
+        _login(c)
+        got = [e["id"] for e in c.get(f"/api/signals?after_id={ids[0]}").json()]
+        assert got == [ids[2], ids[1]]                       # newest first, only newer than ids[0]
+
+
+def test_phone_signals_only_socket_gets_signals_not_chatter():
+    with TestClient(api.app) as c:
+        token = _login(c).json()["token"]
+        with c.websocket_connect(f"/ws?token={token}&mode=signals") as ws:
+            hello = ws.receive_json()
+            assert hello["type"] == "hello" and "last_id" in hello and "activity" not in hello
+            api.log.emit("test", "chatter the phone should not receive")
+            api.hub.publish({"type": "signal", "event": {"id": 99, "type": "TEST", "title": "t", "body": "b"}})
+            assert ws.receive_json()["type"] == "signal"

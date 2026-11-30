@@ -39,8 +39,12 @@ class Store:
             self.db.commit()
         return {**ev, "id": cur.lastrowid}
 
-    def events(self, limit: int = 50) -> list[dict]:
-        rows = self.db.execute("SELECT id, payload FROM events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    def events(self, limit: int = 50, after_id: int | None = None) -> list[dict]:
+        if after_id is not None:
+            rows = self.db.execute("SELECT id, payload FROM events WHERE id > ? ORDER BY id DESC LIMIT ?",
+                                   (after_id, limit)).fetchall()
+        else:
+            rows = self.db.execute("SELECT id, payload FROM events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [{**json.loads(r["payload"]), "id": r["id"]} for r in rows]
 
     # key/value -----------------------------------------------------------------------------

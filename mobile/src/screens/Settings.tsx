@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
-import { Image, ScrollView, TextInput, View } from "react-native";
+import { Image, Linking, ScrollView, TextInput, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { send } from "../api";
 import { Card, Press, T } from "../components/ui";
 import { STEPS } from "../learn";
-import { playSignal } from "../notifications";
+import { API_URL } from "../config";
+import { playSound } from "../notifications";
 import { font, useTheme } from "../theme";
 import type { Me } from "../types";
 
-export function Settings({ me, notificationsOn, onEnable, onSignOut, equity, riskLevel, onSaved }: {
+export function Settings({ me, notificationsOn, onEnable, onSignOut, equity, riskLevel, onSaved, batteryOk, onBattery }: {
   me: Me; notificationsOn: boolean; onEnable: () => void; onSignOut: () => void; equity?: number; riskLevel?: string; onSaved: () => void;
+  batteryOk: boolean; onBattery: () => void;
 }) {
   const t = useTheme();
   const [cap, setCap] = useState(String(equity ?? me.equity));
@@ -26,10 +28,28 @@ export function Settings({ me, notificationsOn, onEnable, onSignOut, equity, ris
       </Animated.View>
       <Card style={{ padding: 18 }}>
         <T w="black" size={16}>Notifications</T>
-        <T size={13} color={t.body} style={{ marginTop: 4 }}>{notificationsOn ? "On. New orders, fills, stop moves and exits arrive with the KorouX chime." : "Off. KorouX only asks for permission when you tap the button below."}</T>
-        <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
-          {!notificationsOn && <Press onPress={onEnable} style={{ flex: 1, backgroundColor: "#121319", borderRadius: 999, paddingVertical: 12, alignItems: "center" }}><T w="black" color="#fff">Enable notifications</T></Press>}
-          <Press onPress={playSignal} style={{ flex: notificationsOn ? 1 : 0, backgroundColor: t.soft, borderRadius: 999, paddingVertical: 12, paddingHorizontal: 16, alignItems: "center" }}><T w="bold" color={t.ink}>▶ Play sound</T></Press>
+        <T size={13} color={t.body} style={{ marginTop: 4 }}>{notificationsOn
+          ? "On. KorouX keeps a private connection to your server (no Google services) and alerts you the moment a signal fires."
+          : "Off. KorouX only asks for permission when you tap the button below."}</T>
+        {notificationsOn && !batteryOk && (
+          <Press onPress={onBattery} style={{ marginTop: 10, backgroundColor: t.lossSoft, borderRadius: 16, padding: 12 }}>
+            <T w="black" size={13} color={t.loss}>Battery optimisation can delay alerts</T>
+            <T size={12} color={t.body}>Tap to let KorouX run unrestricted, so signals arrive instantly while the phone sleeps.</T>
+          </Press>
+        )}
+        {!notificationsOn && (
+          <Press onPress={onEnable} style={{ marginTop: 12, backgroundColor: "#121319", borderRadius: 999, paddingVertical: 13, alignItems: "center" }}>
+            <T w="black" color="#fff">Enable notifications</T>
+          </Press>
+        )}
+        <T size={12} w="bold" color={t.muted} style={{ marginTop: 14 }}>KOROUX SOUNDS</T>
+        <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
+          <Press onPress={() => playSound("order")} style={{ flex: 1, backgroundColor: t.soft, borderRadius: 16, padding: 12 }}>
+            <T w="black" size={13}>▶ New order</T><T size={11} color={t.muted}>Rising three-note chime</T>
+          </Press>
+          <Press onPress={() => playSound("update")} style={{ flex: 1, backgroundColor: t.soft, borderRadius: 16, padding: 12 }}>
+            <T w="black" size={13}>▶ Trade update</T><T size={11} color={t.muted}>Soft stop-move / close tone</T>
+          </Press>
         </View>
       </Card>
       <Card style={{ padding: 18 }}>
@@ -50,6 +70,9 @@ export function Settings({ me, notificationsOn, onEnable, onSignOut, equity, ris
           </View>
         ))}
       </Card>
+      <Press onPress={() => Linking.openURL(API_URL)} style={{ backgroundColor: t.card, borderWidth: 1, borderColor: t.line, borderRadius: 999, paddingVertical: 14, alignItems: "center" }}>
+        <T w="black">Open the web dashboard ↗</T>
+      </Press>
       <Press onPress={onSignOut} style={{ backgroundColor: t.lossSoft, borderRadius: 999, paddingVertical: 14, alignItems: "center" }}><T w="black" color={t.loss}>Sign out</T></Press>
       <T size={11} color={t.muted} style={{ textAlign: "center", lineHeight: 16 }}>Signals from a systematic trend-following model for research and paper trading. Futures carry a high risk of loss; you place and manage every order yourself.</T>
     </ScrollView>

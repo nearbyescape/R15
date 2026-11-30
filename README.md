@@ -12,9 +12,9 @@ Access is private: one **super admin**, plus users they invite.
 | Folder | What it is |
 |---|---|
 | `backend/trader/` | Research engine: data, backtester, strategies, walk-forward and robustness studies |
-| `backend/trader/live/` | Live signal engine, API (FastAPI + WebSocket), auth, push notifications |
+| `backend/trader/live/` | Live signal engine, API (FastAPI + WebSocket), auth, live signal stream |
 | `web/` | Web dashboard (Next.js, static export served by the API) |
-| `mobile/` | Mobile app (Expo / React Native, iOS + Android) |
+| `mobile/` | Android app (React Native + Kotlin live-alert service, no Firebase) |
 | `assets/` | Brand assets (from the supplied logo) and the signature notification sound |
 | `reports/` | Every research and backtest report |
 | `docs/PLAN.md` | Roadmap and the findings behind each decision |
@@ -58,17 +58,20 @@ Open `http://<server>:8000/`. Web and API share one origin, so the session cooki
 For live-reload development: `NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev` (the API allows
 `http://localhost:3000` by default; change it with `KX_ORIGINS`).
 
-### 3. Mobile app
+### 3. Android app
+A native Android app (React Native + a Kotlin live-alert service), signed in against the same server as the
+web dashboard. **No Firebase or Google services:** the app's foreground service keeps one private WebSocket
+to your server and shows each signal with KorouX's own sounds. The full guide (building the APK on GitHub
+Actions with your own key, installing it, battery settings) is in **[docs/ANDROID.md](docs/ANDROID.md)**.
 ```bash
 cd mobile && npm ci
-npx expo start                     # uses https://koroux.chaliyaboy.com by default
-EXPO_PUBLIC_API_URL=http://<lan-ip>:8000 npx expo start         # or point it at a local backend
+npx expo prebuild -p android && cd android && ./gradlew assembleRelease
 ```
-- **Push notifications** need a development or store build and an Expo project ID:
-  `npx eas init` writes it to `app.json` (`extra.eas.projectId`), then `npx eas build`.
-- **The signature sound** `signal.wav` is bundled through the `expo-notifications` plugin and used for every
-  alert on a high-priority Android channel. Nothing is requested at install: the app asks for
-  notification permission only when the user taps *Enable notifications*.
+- **Two signature sounds** (`koroux_order.wav`, a rising three-note chime, and `koroux_update.wav`, a soft
+  two-note tone) on two Android channels, *New orders* and *Trade updates*. Regenerate them with
+  `python scripts/make_sounds.py`.
+- **Permissions on demand:** nothing is requested at install. The app asks for notification permission (and
+  the battery-optimisation exemption) only when the user taps *Enable notifications*.
 
 ## Accounts and security
 - **Sign-in:** user ID and password, a self-hosted captcha (a PNG drawn by the server, no third-party

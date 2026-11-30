@@ -1,0 +1,7 @@
+{
+  "name": "koroux-live",
+  "version": "1.0.0",
+  "description": "KorouX live alerts: an Android foreground service that keeps a connection to the KorouX server and posts signal notifications without Firebase or Google services.",
+  "main": "index.ts",
+  "private": true
+}

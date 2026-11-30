@@ -62,7 +62,7 @@ export function useDashboard() {
       } else if (m.type === "signal") {
         const ev = m.event as SignalEvent;
         setSignals((s) => [ev, ...s].slice(0, 60));
-        notify(ev.title, ev.body);
+        notify(ev.title, ev.body, ev.type);
       } else if (m.type === "cycle") {
         setOverview((prev) => mergeOverview(prev, m.overview));
         loadAll();

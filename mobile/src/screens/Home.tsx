@@ -1,4 +1,4 @@
-import { ScrollView, View } from "react-native";
+import { Image, ScrollView, View } from "react-native";
 import Animated, { FadeInDown, FadeInUp } from "react-native-reanimated";
 import { CountdownRing } from "../components/CountdownRing";
 import { ActivityRow } from "../components/Items";
@@ -14,7 +14,8 @@ export function Home({ d, onOpenChart }: { d: ReturnType<typeof useLive>; onOpen
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 120 }}>
       <Animated.View entering={FadeInUp.duration(500)} style={{ backgroundColor: t.hero, borderRadius: 26, padding: 20, overflow: "hidden" }}>
-        <View style={{ position: "absolute", right: -60, top: -60, width: 180, height: 180, borderRadius: 90, backgroundColor: "rgba(200,238,85,0.18)" }} />
+        <Image source={require("../../assets/emblem-white.png")} accessibilityIgnoresInvertColors
+          style={{ position: "absolute", right: -46, top: -40, width: 190, height: 190, opacity: 0.08, transform: [{ rotate: "-12deg" }] }} />
         <Pill label="BTC · ETH · GOLD · SILVER · 4H" bg="rgba(200,238,85,0.15)" color="#C8EE55" />
         <T w="black" size={30} color="#fff" style={{ marginTop: 12, lineHeight: 34 }}>Trend signals,{"\n"}<T w="black" size={30} color="#C8EE55">live.</T></T>
         <View style={{ flexDirection: "row", alignItems: "center", marginTop: 16, gap: 16 }}>
@@ -26,7 +27,7 @@ export function Home({ d, onOpenChart }: { d: ReturnType<typeof useLive>; onOpen
           </View>
         </View>
         <View style={{ flexDirection: "row", gap: 8, marginTop: 16 }}>
-          {[["Equity", d.performance ? usd(d.performance.equity_now).split(".")[0] : "—"], ["Return", d.performance ? pct(d.performance.return_pct) : "—"], ["Feed", d.feed === "live" ? `${d.stats.latency} ms` : d.feed]].map(([k, v]) => (
+          {[["Paper equity", d.performance ? usd(d.performance.equity_now).split(".")[0] : "—"], ["Return", d.performance ? pct(d.performance.return_pct) : "—"], ["Feed", d.feed === "live" ? `${d.stats.latency} ms` : d.feed]].map(([k, v]) => (
             <View key={k} style={{ flex: 1, backgroundColor: "rgba(255,255,255,0.06)", borderRadius: 16, padding: 10 }}>
               <T size={10} w="bold" color="rgba(255,255,255,0.5)">{k.toUpperCase()}</T>
               <T w="black" size={15} color="#fff" numberOfLines={1}>{v}</T>
@@ -64,9 +65,22 @@ export function Home({ d, onOpenChart }: { d: ReturnType<typeof useLive>; onOpen
           <T w="black" size={17}>Machine activity</T>
           <T size={12} w="semibold" color={t.muted} style={{ marginLeft: "auto" }}>{`${d.stats.tps} trades/s · ${d.stats.latency} ms`}</T>
         </View>
-        {d.activity.slice(-25).reverse().map((a) => <ActivityRow key={String(a.id)} a={a} />)}
+        {feedForPhone(d.activity).map((a) => <ActivityRow key={String(a.id)} a={a} />)}
         {!d.activity.length && <T color={t.muted} style={{ padding: 16 }}>Connecting to the engine…</T>}
       </Card>
     </ScrollView>
   );
+}
+
+/** Newest first; the 30-second "watch" heartbeat and live checks collapse to their latest entry per asset. */
+function feedForPhone(all: ReturnType<typeof useLive>["activity"]) {
+  const seen = new Set<string>();
+  const out = [];
+  for (const a of [...all].reverse()) {
+    const key = a.stage === "watch" ? "watch" : a.stage === "watch.live" ? `live:${a.asset}` : "";
+    if (key) { if (seen.has(key)) continue; seen.add(key); }
+    out.push(a);
+    if (out.length >= 25) break;
+  }
+  return out;
 }

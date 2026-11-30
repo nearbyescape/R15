@@ -5,7 +5,9 @@ import Svg, { G, Line, Path, Polygon, Rect, Text as SvgText } from "react-native
 import { price } from "../format";
 import type { Kline } from "../binance";
 import type { ChartData, Tick } from "../types";
-import { useTheme } from "../theme";
+import { font, useTheme } from "../theme";
+
+const axis = (v: number, asset: string) => (v >= 1000 ? Math.round(v).toLocaleString("en-US") : price(v, asset));
 
 /** 4h candles with the engine's overlays: EMA200, 20/100-bar channels, stops, pending orders, trades. */
 export function CandleChart({ data, tick, kline, bars = 70, height = 300 }:
@@ -45,7 +47,7 @@ export function CandleChart({ data, tick, kline, bars = 70, height = 300 }:
         {ticksY.map((v, i) => (
           <G key={i}>
             <Line x1={0} x2={W - PAD_R} y1={y(v)} y2={y(v)} stroke={t.line} strokeWidth={1} />
-            <SvgText x={W - PAD_R + 6} y={y(v) + 4} fill={t.muted} fontSize={10}>{price(v, data.asset)}</SvgText>
+            <SvgText x={W - PAD_R + 6} y={y(v) + 4} fill={t.muted} fontSize={10} fontFamily={font.semibold}>{axis(v, data.asset)}</SvgText>
           </G>
         ))}
         <Path d={path(u100)} stroke={t.muted} strokeWidth={1} strokeDasharray="2,3" fill="none" />
@@ -65,7 +67,7 @@ export function CandleChart({ data, tick, kline, bars = 70, height = 300 }:
         {data.positions.map((p) => (
           <G key={p.label}>
             <Line x1={0} x2={W - PAD_R} y1={y(p.stop)} y2={y(p.stop)} stroke={t.loss} strokeWidth={1} strokeDasharray="5,4" />
-            <SvgText x={4} y={y(p.stop) - 3} fill={t.loss} fontSize={9} fontWeight="bold">{`${p.side[0]}${p.sleeve} stop`}</SvgText>
+            <SvgText x={4} y={y(p.stop) - 4} fill={t.loss} fontSize={9} fontFamily={font.bold}>{`${p.side[0]}${p.sleeve} stop`}</SvgText>
           </G>
         ))}
         {data.orders.map((o) => <Line key={o.label} x1={0} x2={W - PAD_R} y1={y(o.price)} y2={y(o.price)} stroke={t.limeDeep} strokeWidth={2} />)}
@@ -79,7 +81,7 @@ export function CandleChart({ data, tick, kline, bars = 70, height = 300 }:
         })}
         <Line x1={0} x2={W - PAD_R} y1={y(lastClose)} y2={y(lastClose)} stroke={t.ink} strokeWidth={1} strokeDasharray="1,3" />
         <Rect x={W - PAD_R + 1} y={y(lastClose) - 9} width={PAD_R - 2} height={18} rx={5} fill={t.ink} />
-        <SvgText x={W - PAD_R + 5} y={y(lastClose) + 4} fill={t.card} fontSize={10} fontWeight="bold">{price(lastClose, data.asset)}</SvgText>
+        <SvgText x={W - PAD_R + 5} y={y(lastClose) + 4} fill={t.card} fontSize={10} fontFamily={font.bold}>{axis(lastClose, data.asset)}</SvgText>
       </Svg>
       <View style={{ height: 2 }} />
     </Animated.View>

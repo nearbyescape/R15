@@ -9,3 +9,5 @@ web-build/
 *.mobileprovision
 ios/
 android/
+*.keystore
+dist-web/

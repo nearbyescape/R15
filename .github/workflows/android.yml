@@ -1,0 +1,80 @@
+# Builds the KorouX Android APK on GitHub's servers (no Firebase, no Expo account needed).
+# Run it from GitHub: Actions -> "Android APK" -> Run workflow, then download the APK from the run's Artifacts.
+#
+# Signing with YOUR upload key (needed so future versions install over the old one). Add these repository
+# secrets once (Settings -> Secrets and variables -> Actions); see docs/ANDROID.md for how to create the key:
+#   KX_UPLOAD_KEYSTORE_BASE64   base64 of your .keystore file
+#   KX_UPLOAD_STORE_PASSWORD    keystore password
+#   KX_UPLOAD_KEY_ALIAS         key alias
+#   KX_UPLOAD_KEY_PASSWORD      key password
+# Without them the APK is signed with a debug key: fine to try, but not for keeping installed long-term.
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["android-v*"]
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate the native Android project
+        run: npx expo prebuild -p android --clean --no-install
+
+      - name: Use the upload key (if configured)
+        env:
+          KEYSTORE_B64: ${{ secrets.KX_UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KX_UPLOAD_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KX_UPLOAD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KX_UPLOAD_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.keystore"
+            {
+              echo "ORG_GRADLE_PROJECT_KX_UPLOAD_STORE_FILE=$RUNNER_TEMP/upload.keystore"
+              echo "ORG_GRADLE_PROJECT_KX_UPLOAD_STORE_PASSWORD=$STORE_PASSWORD"
+              echo "ORG_GRADLE_PROJECT_KX_UPLOAD_KEY_ALIAS=$KEY_ALIAS"
+              echo "ORG_GRADLE_PROJECT_KX_UPLOAD_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Signing with your upload key."
+          else
+            echo "::warning::No upload key configured: the APK is signed with a debug key (see docs/ANDROID.md)."
+          fi
+
+      - name: Build the release APK
+        working-directory: mobile/android
+        env:
+          NODE_ENV: production
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+
+      - name: Name the APK
+        run: |
+          v=$(node -p "require('./app.json').expo.version")
+          mv android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/KorouX-$v-${GITHUB_RUN_NUMBER}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KorouX-android
+          path: ${{ runner.temp }}/KorouX-*.apk
+          retention-days: 30

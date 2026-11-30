@@ -12,7 +12,7 @@ export function Signals({ d, notificationsOn, onEnable }: { d: ReturnType<typeof
       {!notificationsOn && (
         <Card style={{ padding: 16, backgroundColor: "#121319", borderColor: "#121319" }}>
           <T w="black" size={16} color="#fff">Get signals on your phone</T>
-          <T size={13} color="rgba(255,255,255,0.7)" style={{ marginTop: 4 }}>Turn on notifications to hear the KorouX chime the moment a new order is ready.</T>
+          <T size={13} color="rgba(255,255,255,0.7)" style={{ marginTop: 4 }}>Turn on live alerts to hear the KorouX chime the moment a new order is ready, even when the app is closed.</T>
           <Press onPress={onEnable} style={{ marginTop: 12, backgroundColor: t.lime, borderRadius: 999, paddingVertical: 12, alignItems: "center" }}>
             <T w="black" color="#121319">Enable notifications</T>
           </Press>

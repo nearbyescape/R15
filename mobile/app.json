@@ -34,11 +34,13 @@
       },
       "permissions": [
         "POST_NOTIFICATIONS",
-        "VIBRATE"
+        "VIBRATE",
+        "RECEIVE_BOOT_COMPLETED"
       ],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
-      ]
+      ],
+      "versionCode": 1
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -51,8 +53,10 @@
           "icon": "./assets/notification-icon.png",
           "color": "#C8EE55",
           "sounds": [
-            "./assets/sounds/signal.wav"
-          ]
+            "./assets/sounds/koroux_order.wav",
+            "./assets/sounds/koroux_update.wav"
+          ],
+          "defaultChannel": "orders"
         }
       ],
       "expo-secure-store",
@@ -62,7 +66,8 @@
         {
           "microphonePermission": false
         }
-      ]
+      ],
+      "./plugins/withReleaseSigning"
     ],
     "extra": {
       "apiUrl": "https://koroux.chaliyaboy.com",

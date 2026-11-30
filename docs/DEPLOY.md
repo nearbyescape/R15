@@ -120,11 +120,13 @@ docker compose exec app python -m trader.live.admin create-superadmin <your-user
 Open **https://koroux.chaliyaboy.com**, tick *Are you ready for the trade?* and sign in. The shield icon opens
 the admin page, where you create invite codes, add or disable users, and set the risk level.
 
-## 6. Mobile app
-The app already points at `https://koroux.chaliyaboy.com`.
-```bash
-cd mobile && npm ci && npx eas init && npx eas build -p android     # or -p ios
-```
+## 6. Android app
+The app already points at `https://koroux.chaliyaboy.com`. Build the APK with the **Android APK** GitHub
+Actions workflow and install it on the phone; the steps are in [ANDROID.md](ANDROID.md).
+
+There's nothing to set up on the server. Phone alerts use a long-lived `/ws` WebSocket in signals-only mode;
+the nginx config here already keeps it open (a 1-hour read timeout, and the app pings every 30 s). In Nginx
+Proxy Manager, turn on **Websockets Support** for the host.
 
 ## Day-to-day
 Run these from the `koroux` folder; they only affect KorouX.

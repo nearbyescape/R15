@@ -4,7 +4,7 @@ import { connectEngine, get } from "./api";
 import { AggTrade, connectBinance, Kline } from "./binance";
 import { ASSETS, NAME, SYMBOL } from "./config";
 import { price } from "./format";
-import { playSignal } from "./notifications";
+import { playSound, soundFor } from "./notifications";
 import type { Activity, ChartData, Order, Overview, Performance, Position, SignalEvent, Tick } from "./types";
 
 const ASSET_OF: Record<string, string> = Object.fromEntries(Object.entries(SYMBOL).map(([a, s]) => [s, a]));
@@ -50,7 +50,7 @@ export function useLive(onSignal?: (e: SignalEvent) => void) {
       else if (m.type === "signal") {
         const ev = m.event as SignalEvent;
         setSignals((s) => [ev, ...s].slice(0, 60));
-        playSignal(); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+        playSound(soundFor(ev.type)); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
         onSignalRef.current?.(ev);
       } else if (m.type === "cycle") { setOverview((prev) => mergeOverview(prev, m.overview)); load(); }
     }, setEngineUp);
