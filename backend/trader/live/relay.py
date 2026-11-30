@@ -12,7 +12,9 @@ import json
 import time
 from typing import Callable
 
-FSTREAM = "wss://fstream.binance.com/stream"
+# Binance split the USD-M futures WebSocket into /public, /market and /private routes; the legacy root paths
+# (/ws, /stream) still accept connections but send nothing. aggTrade and klines live under /market.
+FSTREAM = "wss://fstream.binance.com/market/stream"
 PER_SYMBOL_PER_BATCH = 12          # cap per 50 ms batch; quiet markets send everything, bursts keep the newest
 
 

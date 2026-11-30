@@ -1,7 +1,7 @@
 import { Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold, useFonts } from "@expo-google-fonts/manrope";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, AppState, BackHandler, Image, Linking, Pressable, Text, View, useColorScheme } from "react-native";
+import { ActivityIndicator, Alert, AppState, BackHandler, Image, Linking, Platform, Pressable, Text, View, useColorScheme } from "react-native";
 import Animated, { FadeIn, FadeInUp, FadeOutUp, useAnimatedStyle, withSpring } from "react-native-reanimated";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { AuthRequired, get, send, setOnAuthLost } from "./src/api";
@@ -68,7 +68,7 @@ export default function App() {
   const signOut = async () => { stopLiveAlerts(); await send("/api/auth/logout", "POST").catch(() => undefined); await clearToken(); setMe(null); };
   if (fatal) return <CrashScreen error={fatal} onRetry={() => { setFatal(null); check(); }} onSignOut={signOut} />;
   if (bootError) return <Boot dark={scheme === "dark"} status={`Can't reach KorouX: ${bootError}`} onRetry={check} />;
-  if ((!fontsLoaded && !fontError && fontWait) || me === undefined) return <Boot dark={scheme === "dark"} status="Connecting to KorouX…" />;
+  if ((Platform.OS === "web" && !fontsLoaded && !fontError && fontWait) || me === undefined)   // Android: fonts are built into the APK return <Boot dark={scheme === "dark"} status="Connecting to KorouX…" />;
   return (
     <ErrorBoundary where="App" onSignOut={signOut}>
       <SafeAreaProvider>

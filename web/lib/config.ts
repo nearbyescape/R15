@@ -5,7 +5,8 @@ export const wsUrl = () => {
   const base = API_URL || (typeof window !== "undefined" ? window.location.origin : "");
   return base.replace(/^http/, "ws") + "/ws";
 };
-export const BINANCE_WS = "wss://fstream.binance.com/stream";
+// Binance split its futures WebSocket into /public, /market and /private; the legacy root paths went silent.
+export const BINANCE_WS = "wss://fstream.binance.com/market/stream";
 export const ASSETS = ["BTC", "ETH", "GOLD", "SILVER"] as const;
 export const SYMBOL: Record<string, string> = { BTC: "BTCUSDT", ETH: "ETHUSDT", GOLD: "XAUUSDT", SILVER: "XAGUSDT" };
 export const NAME: Record<string, string> = { BTC: "Bitcoin", ETH: "Ethereum", GOLD: "Gold", SILVER: "Silver" };
