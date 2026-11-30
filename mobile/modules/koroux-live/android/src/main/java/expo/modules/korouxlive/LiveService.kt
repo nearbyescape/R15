@@ -1,0 +1,239 @@
+package expo.modules.korouxlive
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Keeps a WebSocket open to the KorouX server (signals-only mode) and posts a notification for every signal,
+ * using KorouX's own channels and sounds. No Firebase / Google services: the alert travels phone <-> your server.
+ *
+ * - Reconnects with exponential back-off (2 s .. 60 s) and immediately when a network becomes available.
+ * - After every (re)connect it fetches missed signals (/api/signals?after_id=last), so nothing is lost while
+ *   the phone was offline or in deep sleep. Signal ids de-duplicate live vs. catch-up deliveries.
+ * - Silent while the app is open (the app plays the sound and shows its own toast).
+ * - A rejected session (WebSocket close 4401 / HTTP 401) stops the service and asks the user to sign in again.
+ */
+class LiveService : Service() {
+
+  companion object {
+    @Volatile var running = false
+    @Volatile var appVisible = false
+
+    const val CH_SERVICE = Channels.SERVICE
+    const val CH_ORDERS = Channels.ORDERS
+    const val CH_UPDATES = Channels.UPDATES
+    private const val FG_ID = 4100
+
+    fun start(ctx: Context) = ContextCompat.startForegroundService(ctx, Intent(ctx, LiveService::class.java))
+    fun stop(ctx: Context) { ctx.stopService(Intent(ctx, LiveService::class.java)) }
+  }
+
+  private val main = Handler(Looper.getMainLooper())
+  private val io = Executors.newSingleThreadExecutor()
+  private val client = OkHttpClient.Builder()
+    .pingInterval(30, TimeUnit.SECONDS)          // keeps NAT/proxy mappings alive and detects dead links
+    .readTimeout(0, TimeUnit.MILLISECONDS)
+    .connectTimeout(15, TimeUnit.SECONDS)
+    .build()
+  private var ws: WebSocket? = null
+  private var backoffMs = 2_000L
+  private var stopped = false
+  private var netCallback: ConnectivityManager.NetworkCallback? = null
+  private lateinit var prefs: Prefs
+
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onCreate() {
+    super.onCreate()
+    prefs = Prefs(this)
+    Channels.create(this)
+    val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+    ServiceCompat.startForeground(this, FG_ID, statusNotification("Connecting to KorouX…"), type)
+    running = true
+    val cm = getSystemService(ConnectivityManager::class.java)
+    netCallback = object : ConnectivityManager.NetworkCallback() {
+      override fun onAvailable(network: Network) { main.post { backoffMs = 2_000L; connect() } }
+    }.also { cm?.registerDefaultNetworkCallback(it) }
+  }
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (!prefs.enabled || prefs.token.isNullOrEmpty() || prefs.baseUrl.isNullOrEmpty()) {
+      stopSelf()
+      return START_NOT_STICKY
+    }
+    main.post { connect() }
+    return START_STICKY
+  }
+
+  override fun onDestroy() {
+    stopped = true
+    running = false
+    ws?.close(1000, "stopped")
+    ws = null
+    netCallback?.let { runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it) } }
+    main.removeCallbacksAndMessages(null)
+    io.shutdownNow()
+    super.onDestroy()
+  }
+
+  // ------------------------------------------------------------------------------------------- connection
+  private fun connect() {
+    if (stopped || ws != null) return
+    val base = prefs.baseUrl ?: return
+    val token = prefs.token ?: return
+    val url = base.trimEnd('/').replaceFirst("http", "ws") + "/ws?mode=signals&token=" + URLEncoder.encode(token, "UTF-8")
+    ws = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
+      override fun onOpen(webSocket: WebSocket, response: Response) {
+        main.post {
+          backoffMs = 2_000L
+          updateStatus("Watching BTC · ETH · Gold · Silver")
+        }
+        catchUp()
+      }
+
+      override fun onMessage(webSocket: WebSocket, text: String) {
+        val msg = runCatching { JSONObject(text) }.getOrNull() ?: return
+        when (msg.optString("type")) {
+          "hello" -> if (prefs.lastId == 0L) prefs.lastId = msg.optLong("last_id", 0L)   // first run: don't replay history
+          "signal" -> msg.optJSONObject("event")?.let { ev -> main.post { handle(ev) } }
+        }
+      }
+
+      override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null) }
+
+      override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+        main.post { ws = null; if (code == 4401) sessionExpired() else reconnectLater() }
+      }
+
+      override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+        main.post { ws = null; if (response?.code == 401) sessionExpired() else reconnectLater() }
+      }
+    })
+  }
+
+  private fun reconnectLater() {
+    if (stopped) return
+    updateStatus("Reconnecting…")
+    main.postDelayed({ connect() }, backoffMs)
+    backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
+  }
+
+  /** Fetch signals newer than the last one shown (after a disconnect, reboot or deep sleep). */
+  private fun catchUp() {
+    val base = prefs.baseUrl ?: return
+    val token = prefs.token ?: return
+    io.execute {
+      val last = prefs.lastId
+      val req = Request.Builder()
+        .url("${base.trimEnd('/')}/api/signals?limit=20" + if (last > 0) "&after_id=$last" else "")
+        .header("Authorization", "Bearer $token")
+        .build()
+      runCatching {
+        client.newCall(req).execute().use { r ->
+          if (r.code == 401) { main.post { sessionExpired() }; return@use }
+          if (!r.isSuccessful) return@use
+          val arr = JSONArray(r.body?.string() ?: "[]")                        // newest first
+          if (last == 0L) {                                                    // first run: remember, don't notify
+            prefs.lastId = if (arr.length() > 0) arr.getJSONObject(0).optLong("id", 0L) else 0L
+            return@use
+          }
+          val events = (0 until arr.length()).map { arr.getJSONObject(it) }.reversed()
+          main.post { events.forEach { handle(it) } }
+        }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------- notifications
+  private fun handle(ev: JSONObject) {
+    val id = ev.optLong("id", 0L)
+    if (id > 0) {
+      if (id <= prefs.lastId) return                                          // already shown
+      prefs.lastId = id
+    }
+    if (appVisible) return                                                    // the open app alerts in-app
+    val type = ev.optString("type")
+    val channel = if (type == "STOP_MOVE" || type == "CLOSED") CH_UPDATES else CH_ORDERS
+    var body = ev.optString("body")
+    if (type == "ORDER" && ev.has("qty")) {
+      body += " · size %.4f · risk %.2f USDT".format(ev.optDouble("qty"), ev.optDouble("risk_usdt", 0.0))
+    }
+    val n = NotificationCompat.Builder(this, channel)
+      .setSmallIcon(Channels.smallIcon(this))
+      .setColor(Channels.COLOR)
+      .setContentTitle(ev.optString("title", "KorouX"))
+      .setContentText(body)
+      .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+      .setAutoCancel(true)
+      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setPriority(if (channel == CH_ORDERS) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
+      .setContentIntent(openApp())
+    if (Build.VERSION.SDK_INT < 26) n.setSound(Channels.soundUri(this, if (channel == CH_ORDERS) "koroux_order" else "koroux_update"))
+    val tag = ev.optString("label", "kx") + ":" + type
+    getSystemService(NotificationManager::class.java)?.notify(tag, id.toInt(), n.build())
+  }
+
+  private fun sessionExpired() {
+    prefs.enabled = false
+    val n = NotificationCompat.Builder(this, CH_UPDATES)
+      .setSmallIcon(Channels.smallIcon(this))
+      .setContentTitle("KorouX: please sign in again")
+      .setContentText("Your session ended, so live alerts are paused. Open the app and sign in.")
+      .setAutoCancel(true)
+      .setContentIntent(openApp())
+      .build()
+    getSystemService(NotificationManager::class.java)?.notify("session", 1, n)
+    stopSelf()
+  }
+
+  private fun statusNotification(text: String): Notification =
+    NotificationCompat.Builder(this, CH_SERVICE)
+      .setSmallIcon(Channels.smallIcon(this))
+      .setColor(Channels.COLOR)
+      .setContentTitle("KorouX live alerts")
+      .setContentText(text)
+      .setOngoing(true)
+      .setSilent(true)
+      .setPriority(NotificationCompat.PRIORITY_MIN)
+      .setContentIntent(openApp())
+      .build()
+
+  private fun updateStatus(text: String) {
+    if (!stopped) getSystemService(NotificationManager::class.java)?.notify(FG_ID, statusNotification(text))
+  }
+
+  private fun openApp(): PendingIntent {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("koroux://signals")).apply {
+      setPackage(packageName)
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
+    return PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  }
+
+}
