@@ -39,6 +39,7 @@ def main():
     sub.add_parser("moretrades", help="ideas that add trades without losing profit")
     sub.add_parser("expand", help="four pre-registered ideas for more trades / profit on the live system")
     sub.add_parser("frontier", help="profit vs risk at each base-risk level, with and without model sizing")
+    sub.add_parser("diversify", help="strategies that earn when trend loses (lower drawdown, more trades)")
     a = ap.parse_args()
 
     if a.cmd == "download":
@@ -87,3 +88,6 @@ def main():
     elif a.cmd == "frontier":
         from trader.frontier import frontier_report
         print(f"Report: {frontier_report(REPORTS_DIR / f'frontier-{date.today().isoformat()}.md')}")
+    elif a.cmd == "diversify":
+        from trader.diversify import report as diversify_report
+        print(f"Report: {diversify_report(REPORTS_DIR / f'diversify-{date.today().isoformat()}.md')}")
