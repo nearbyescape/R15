@@ -38,6 +38,7 @@ def main():
     sub.add_parser("recent", help="recent-regime study with locked holdout")
     sub.add_parser("moretrades", help="ideas that add trades without losing profit")
     sub.add_parser("expand", help="four pre-registered ideas for more trades / profit on the live system")
+    sub.add_parser("frontier", help="profit vs risk at each base-risk level, with and without model sizing")
     a = ap.parse_args()
 
     if a.cmd == "download":
@@ -83,3 +84,6 @@ def main():
     elif a.cmd == "expand":
         from trader.expand import expand_report
         print(f"Report: {expand_report(REPORTS_DIR / f'expand-{date.today().isoformat()}.md')}")
+    elif a.cmd == "frontier":
+        from trader.frontier import frontier_report
+        print(f"Report: {frontier_report(REPORTS_DIR / f'frontier-{date.today().isoformat()}.md')}")
