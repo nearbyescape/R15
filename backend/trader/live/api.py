@@ -433,6 +433,7 @@ def activity(limit: int = 200, user: dict = Depends(current_user)):
 class Settings(BaseModel):
     equity: float | None = Field(None, gt=0)
     risk_level: str | None = None
+    sizing: str | None = None              # "shadow" (default) or "live": model sizing, super admin only
 
 
 @app.put("/api/settings")
@@ -447,6 +448,17 @@ async def update_settings(s: Settings, user: dict = Depends(current_user)):
         store.update_settings(risk_level=s.risk_level)
         admin_log.emit("settings", f"risk level set to {s.risk_level} by {user['username']}")
         log.emit("settings", f"platform risk level set to {s.risk_level}")
+        asyncio.create_task(asyncio.to_thread(run_cycle))
+    if s.sizing is not None:
+        if user["role"] != "super_admin":
+            raise HTTPException(403, "Only the super admin can change model sizing.")
+        if s.sizing not in ("shadow", "live"):
+            raise HTTPException(400, 'sizing must be "shadow" or "live"')
+        if s.sizing == "live" and not engine.sizer.available:
+            raise HTTPException(409, f"The sizing model is not available on this server ({engine.sizer.error}).")
+        store.update_settings(sizing=s.sizing)
+        admin_log.emit("settings", f"model sizing set to {s.sizing} by {user['username']}")
+        log.emit("settings", f"model sizing: {s.sizing}")
         asyncio.create_task(asyncio.to_thread(run_cycle))
     return {"equity": auth.user(user["username"])["equity"], **store.settings()}
 
@@ -517,6 +529,17 @@ def new_invite(body: NewInvite, admin: dict = Depends(super_admin)):
 @app.get("/api/admin/invites")
 def list_invites(admin: dict = Depends(super_admin)):
     return auth.invites()
+
+
+@app.get("/api/admin/lab")
+def lab(admin: dict = Depends(super_admin)):
+    """Model sizing: the live account next to the same signals sized by the model, since the paper account began."""
+    lab = engine.lab or {"mode": store.settings().get("sizing", "shadow"), "available": engine.sizer.available,
+                         "error": engine.sizer.error, "waiting": True}       # before the first cycle
+    if not lab.get("available") or "current" not in lab:
+        return lab
+    eq = admin["equity"]                                        # profit in this user's capital
+    return {**lab, **{k: {**lab[k], "profit_usdt": lab[k]["return_pct"] / 100 * eq} for k in ("current", "model_sized")}}
 
 
 @app.get("/api/admin/activity")

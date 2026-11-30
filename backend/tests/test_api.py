@@ -265,3 +265,18 @@ def test_relayed_trades_reach_only_subscribed_screens():
             plain.send_text("ping")
             assert plain.receive_json()["type"] == "pong"            # no trades on the plain socket
         assert c.get("/api/health").json()["relay"]["trades"] >= 1
+
+
+def test_model_sizing_setting_and_lab_are_super_admin_only():
+    api.auth.create_user("member2", "membersecret2", "user")
+    with TestClient(api.app) as c:
+        _login(c, "member2", "membersecret2")
+        assert c.put("/api/settings", json={"sizing": "live"}).status_code == 403
+        assert c.get("/api/admin/lab").status_code == 403
+    with TestClient(api.app) as c:
+        _login(c)
+        assert c.put("/api/settings", json={"sizing": "bogus"}).status_code == 400
+        assert c.get("/api/admin/lab").status_code == 200
+        if api.engine.sizer.available:
+            api.run_cycle = lambda: []                                # no market data in tests
+            assert c.put("/api/settings", json={"sizing": "shadow"}).json()["sizing"] == "shadow"

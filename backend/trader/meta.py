@@ -72,10 +72,11 @@ def _features(df: pd.DataFrame, btc: pd.DataFrame, asset: str, params: dict) -> 
     return f
 
 
-def candidates(era: str, sleeves=None) -> pd.DataFrame:
+def candidates(era: str, sleeves=None, fr: dict | None = None) -> pd.DataFrame:
     """Every entry signal of every sleeve, with features at the signal bar and, where the signal
-    became a trade in a stand-alone run, its outcome (label = net R > 0)."""
-    fr = frames(era)
+    became a trade in a stand-alone run, its outcome (label = net R > 0). `fr` supplies the bars directly
+    (the live engine's own bars); otherwise they come from the research data for `era`."""
+    fr = fr if fr is not None else frames(era)
     rows = []
     for a, df in fr.items():
         costs = bt.Costs(slippage_bps=INSTRUMENTS[a].slippage_bps)
@@ -87,7 +88,7 @@ def candidates(era: str, sleeves=None) -> pd.DataFrame:
             step = df.index[1] - df.index[0]
             # outcome by signal bar (the bar before the entry fill)
             sig_time = tr.entry_time - step
-            out = pd.DataFrame({"r": tr.r_multiple.values, "exit_time": tr.exit_time.values},
+            out = pd.DataFrame({"r": tr.r_multiple.to_numpy(), "exit_time": tr.exit_time.dt.tz_convert(None).to_numpy()},
                                index=pd.DatetimeIndex(sig_time))
             # path feature: share of this sleeve's last 5 CLOSED trades that lost
             closed = tr.set_index("exit_time").r_multiple.sort_index()
@@ -100,7 +101,7 @@ def candidates(era: str, sleeves=None) -> pd.DataFrame:
                 f[k] = f[f"_{k}"] * side
             f["breakout_atr"] = np.where(side > 0, f["_breakout_up"], f["_breakout_dn"])
             f["btc_trend"] = f["_btc_up"] * side
-            pos = np.searchsorted(closed.index.values, f.index.values, side="left")
+            pos = np.searchsorted(closed.index.tz_convert(None).to_numpy(), f.index.tz_convert(None).to_numpy(), side="left")
             cum = np.concatenate([[0.0], np.cumsum(lost.values)])
             n_last = np.minimum(pos, 5)
             f["recent_loss_rate"] = np.where(n_last > 0, (cum[pos] - cum[pos - n_last]) /

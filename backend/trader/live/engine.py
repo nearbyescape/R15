@@ -22,6 +22,7 @@ from trader import indicators as ta
 from trader.config import INSTRUMENTS
 from trader.live.activity import ActivityLog, now_ms
 from trader.live.provider import MarketData, finite
+from trader.live.sizing import Sizer, label as size_label
 from trader.live.store import Store
 from trader.live.system import BAR_HOURS, DISPLAY, LOOKBACKS, PAPER_START, SYMBOLS, final_spec
 
@@ -42,6 +43,10 @@ class Engine:
         self.performance: dict = {}
         self.overview: dict = {}
         self._hold: dict = {}
+        self.lab: dict = {}
+        self.sizer = Sizer()
+        if not self.sizer.available:
+            self.log.emit("sizing", f"model sizing unavailable ({self.sizer.error}); running without it", level="warn")
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------------------------- paper account start
@@ -88,7 +93,16 @@ class Engine:
                     f"{a} {m.iloc[-1]:.2f}x" for a, m in ivm.items() if len(m))
             spec = final_spec(settings["risk_level"], ivm)
             start = self.paper_start()
-            books, sigs = [], {}
+            mode = settings.get("sizing", "shadow") if self.sizer.available else "off"
+            maps, scored = {}, None
+            if self.sizer.available:
+                with self.log.step("sizing", "model scores for every breakout signal") as s:
+                    scored = self.sizer.scores(bars)
+                    maps = Sizer.maps(scored)
+                    s["message"] = (f"model sizing ({mode}): {len(scored)} signals scored, "
+                                    f"average multiplier {scored.mult.mean():.2f}x" if len(scored) else
+                                    f"model sizing ({mode}): no signals to score")
+            books, sigs, shadow = [], {}, []
             for a in spec.assets:
                 full = bars[a]
                 with self.log.step("signals", f"{a}: Donchian {'/'.join(map(str, LOOKBACKS))}, EMA200, midline stops",
@@ -104,8 +118,17 @@ class Engine:
                         sigs[(a, params["n_entry"])] = sig
                         if sig["entry"].iloc[-1] != 0:
                             fired.append(f"{'L' if sig['entry'].iloc[-1] > 0 else 'S'}{params['n_entry']}")
-                        books.append(bt.Book(df, sig.loc[df.index], costs, weight=w, group=inst.group,
-                                             label=f"{a}:{params['n_entry']}"))
+                        sized = sig.copy()
+                        m = maps.get((a, params["n_entry"]))
+                        if m is not None:
+                            sized["size"] = sized["size"].to_numpy(float) * m.reindex(sig.index).fillna(1.0).to_numpy()
+                        plain_b = bt.Book(df, sig.loc[df.index], costs, weight=w, group=inst.group,
+                                          label=f"{a}:{params['n_entry']}")
+                        sized_b = bt.Book(df, sized.loc[df.index], costs, weight=w, group=inst.group,
+                                          label=f"{a}:{params['n_entry']}")
+                        live_b, other_b = (sized_b, plain_b) if mode == "live" else (plain_b, sized_b)
+                        books.append(live_b)
+                        shadow.append(other_b)
                     s["message"] += f" — breakouts on last bar: {', '.join(fired) if fired else 'none'}"
             with self.log.step("portfolio", "paper account replayed through the system") as s:
                 acct_out: list = []
@@ -116,6 +139,9 @@ class Engine:
                 s["message"] = (f"paper account replayed: equity {acct.equity():,.2f} USDT, "
                                 f"{sum(1 for b in books if b.pos)} open sleeves, vol-target multiplier "
                                 f"{acct.risk_multiplier():.2f}x")
+            other = None
+            if mode != "off":                                     # the other sizing, for the Lab comparison
+                other = bt.run_portfolio(shadow, risk, close_at_end=False)
             with self.log.step("risk", "risk caps") as s:
                 eq = acct.equity()
                 open_risk = sum(b.open_risk() for b in books)
@@ -123,6 +149,13 @@ class Engine:
                                 f"exposure {sum(b.notional() for b in books) / eq:.2f}x (cap {caps['max_total_leverage']:.0f}x)")
             with self.log.step("orders", "order preview") as s:
                 pending = self._preview(books, acct)
+                for o in pending:                                 # the model's rating of each new order
+                    m = maps.get((o["asset"], o["sleeve"]))
+                    last = bars[o["asset"]].index[-1]
+                    if m is not None and last in m.index:
+                        o["model_mult"] = float(m.loc[last])
+                        o["model_rating"] = size_label(o["model_mult"])
+                        o["model_applied"] = mode == "live"
                 s["message"] = f"order preview: {len(pending)} limit orders for the next bar"
             scale = 1.0                                   # paper units; the API rescales to each user's capital
             self._hold = self._holding_stats(res.trades)
@@ -145,6 +178,7 @@ class Engine:
             self._build_charts(bars, sigs, books, res.trades, new_state)
             self._build_performance(res, acct)
             self._build_overview(bars, settings, acct, new_state)
+            self._build_lab(mode, start, res, other, scored)
             if stored and self.notifier:
                 try:
                     self.notifier(stored)
@@ -204,7 +238,8 @@ class Engine:
     def _order(o: dict, scale: float) -> dict:
         qty = o["qty"] * scale
         notional = qty * o["price"]
-        return {"label": o["label"], "asset": o["asset"], "symbol": SYMBOLS[o["asset"]], "sleeve": o["sleeve"],
+        model = {k: o[k] for k in ("model_mult", "model_rating", "model_applied") if k in o}
+        return {**model, "label": o["label"], "asset": o["asset"], "symbol": SYMBOLS[o["asset"]], "sleeve": o["sleeve"],
                 "side": "LONG" if o["side"] > 0 else "SHORT", "price": o["price"], "stop": o["stop"],
                 "qty": qty, "notional": notional, "risk_usdt": o["risk"] * scale,
                 "stop_pct": 100 * abs(o["price"] - o["stop"]) / o["price"]}
@@ -266,6 +301,42 @@ class Engine:
                        "body": f"Exit {ex:,.2f} ({reason}) · entry {p['entry']:,.2f}"})
         order = {"CLOSED": 0, "STOP_MOVE": 1, "FILLED": 2, "ORDER": 3}
         return sorted(ev, key=lambda e: order.get(e["type"], 9))
+
+    # ------------------------------------------------------------------------------- model-sizing lab
+    @staticmethod
+    def _lab_stats(res, since: pd.Timestamp) -> dict:
+        """Results from `since` on: equity rebased to 100, trades opened since then."""
+        eq = res.equity[res.equity.index >= since]
+        if eq.empty:
+            eq = res.equity.tail(1)
+        base = float(eq.iloc[0])
+        tr = res.trades[pd.to_datetime(res.trades.entry_time, utc=True) >= since] if len(res.trades) else res.trades
+        wins, losses = tr.pnl[tr.pnl > 0].sum(), -tr.pnl[tr.pnl <= 0].sum()
+        daily = eq.resample("1D").last().dropna()
+        return {"return_pct": float(100 * (eq.iloc[-1] / base - 1)), "max_dd_pct": float(100 * (eq / eq.cummax() - 1).min()),
+                "trades": int(len(tr)), "open": None, "win_rate_pct": float(100 * (tr.pnl > 0).mean()) if len(tr) else 0.0,
+                "profit_factor": float(wins / losses) if losses > 0 else None,
+                "avg_r": float(tr.r_multiple.mean()) if len(tr) else 0.0,
+                "curve": [{"time": _ts(t), "value": float(100 * v / base)} for t, v in daily.items()]}
+
+    def _build_lab(self, mode, start, res, other, scored):
+        if mode == "off" or other is None:
+            self.lab = {"mode": "off", "available": False, "error": self.sizer.error}
+            return
+        live, model = (res, other) if mode == "shadow" else (other, res)
+        # Only out-of-sample results count: never before the model's own training cut-off.
+        trained = pd.Timestamp(self.sizer.info["trained_through"])
+        trained = trained.tz_localize("UTC") if trained.tzinfo is None else trained
+        since = max(start + pd.Timedelta(hours=BAR_HOURS), trained.ceil(f"{BAR_HOURS}h"))
+        recent = []
+        if scored is not None and len(scored):
+            for t, r in scored.sort_index().tail(30).iloc[::-1].iterrows():
+                recent.append({"time": _ts(t), "asset": r.asset, "sleeve": int(r.n_entry), "side": "LONG" if r.side > 0 else "SHORT",
+                               "p": float(r.p), "mult": float(r.mult), "rating": size_label(float(r.mult)),
+                               "outcome_r": None if pd.isna(r.r) else float(r.r)})
+        self.lab = {"mode": mode, "available": True, "since": _ts(since), "model": self.sizer.info,
+                    "current": self._lab_stats(live, since), "model_sized": self._lab_stats(model, since),
+                    "recent_scores": recent, "updated": now_ms()}
 
     # ------------------------------------------------------------------------------- views
     def _build_charts(self, bars, sigs, books, trades, state, n=300):

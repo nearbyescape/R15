@@ -12,13 +12,14 @@ export interface Position { label: string; asset: Asset; symbol: string; sleeve:
   bars_held: number; hold_median_h: number; hold_p75_h: number; hold_p90_h: number; hold_sample: number;
   typical_exit: number; review_by: number; next_stop_update: number; risk_to_stop: number; locked_in: boolean }
 export interface Order { label: string; asset: Asset; symbol: string; sleeve: number; side: "LONG" | "SHORT";
-  price: number; stop: number; qty: number; notional: number; risk_usdt: number; stop_pct: number; expires: number }
+  price: number; stop: number; qty: number; notional: number; risk_usdt: number; stop_pct: number; expires: number;
+  model_mult?: number; model_rating?: "strong" | "average" | "weak"; model_applied?: boolean }
 export interface SignalEvent { id?: number; ts: number; type: "ORDER" | "FILLED" | "STOP_MOVE" | "CLOSED" | "TEST";
   asset: Asset; label: string; title: string; body: string; side?: string; price?: number; stop?: number;
   r?: number; demo?: boolean; symbol?: string; sleeve?: number; qty?: number; notional?: number; risk_usdt?: number;
   stop_pct?: number; expires?: number; entry?: number; mark?: number; pnl?: number; prev_stop?: number; exit?: number;
   reason?: string; risk0?: number; opened?: number; hold_median_h?: number; hold_p90_h?: number; typical_exit?: number;
-  review_by?: number; locked_in?: boolean }
+  review_by?: number; locked_in?: boolean; model_mult?: number; model_rating?: "strong" | "average" | "weak"; model_applied?: boolean }
 export interface Point { time: number; value: number }
 export interface Candle { time: number; open: number; high: number; low: number; close: number }
 export interface Marker { time: number; kind: "entry" | "exit"; side: number; price: number; r?: number; label: string }

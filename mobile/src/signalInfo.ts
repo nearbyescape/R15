@@ -40,6 +40,10 @@ export function signalInfo(s: SignalEvent, positions: Position[], orders: Order[
       add("Notional", s.notional, (x) => `${usd(x)} USDT`); add("Risk if stopped", s.risk_usdt, (x) => `${usd(x)} USDT`, false, "loss");
       add("Stop distance", s.stop_pct, (x) => `${x.toFixed(2)}%`);
       rows.push({ label: "Cancel if unfilled by", value: dt(s.expires) });
+      if (s.model_mult != null) {
+        rows.push({ label: "Model rating", value: `${s.model_rating ?? ""} · ${s.model_mult.toFixed(2)}x${s.model_applied ? " (in size)" : " (info only)"}`,
+          tone: s.model_rating === "strong" ? "gain" : s.model_rating === "weak" ? "loss" : undefined });
+      }
       status = pos ? { text: "Filled: the position is open", tone: "live" }
         : ord && Math.abs(ord.price - (s.price ?? 0)) < 1e-9 ? { text: "Waiting to fill", tone: "live" }
         : { text: "No longer pending (filled, replaced or expired)", tone: "muted" };

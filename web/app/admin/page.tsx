@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, Check, Copy, RotateCcw, ShieldCheck, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { field, label } from "@/components/AuthShell";
+import { LabCard } from "@/components/LabCard";
 import { Logo } from "@/components/Logo";
 import { get, send } from "@/lib/api";
 import type { Me } from "@/lib/types";
@@ -125,6 +126,8 @@ export default function Admin() {
             <div className="font-extrabold">{t}</div><div className={`text-xs ${level === k ? "text-lime" : "text-muted"}`}>{d}</div></button>))}
         </div>
       </motion.section>
+      <LabCard />
+
       <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.12 }} className="card border border-loss/30 p-6">
         <div className="flex items-center gap-2"><RotateCcw size={18} className="text-loss" /><h2 className="text-xl font-extrabold">Fresh start</h2></div>
         <p className="mt-1 text-sm text-body">

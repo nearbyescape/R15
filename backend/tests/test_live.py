@@ -161,3 +161,30 @@ def test_store_survives_concurrent_reads_and_writes():
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert errors == [] and len(st.events(500)) == 80
+
+
+def test_model_sizer_scores_signals_within_bounds():
+    from trader.live.sizing import Sizer
+    sz = Sizer()
+    assert sz.available, sz.error
+    bars = _TrendMarket(pd.Timestamp.now(tz="UTC")).all_bars()
+    scored = sz.scores(bars)
+    assert len(scored) and scored.mult.between(0.5, 1.5).all()
+    maps = Sizer.maps(scored)
+    assert set(n for _, n in maps) <= {20, 35, 55, 75, 100}
+
+
+def test_engine_runs_model_sizing_in_shadow_and_live():
+    now = pd.Timestamp.now(tz="UTC")
+    eng = Engine(store=Store(tempfile.mktemp(suffix=".db")), market=_TrendMarket(now))
+    eng.cycle()
+    assert eng.lab["mode"] == "shadow" and eng.lab["available"]
+    assert eng.lab["since"] >= int(pd.Timestamp(eng.sizer.info["trained_through"]).timestamp())   # out of sample only
+    plain_eq = eng.state["equity_paper"]
+    eng.store.update_settings(sizing="live")
+    eng.cycle()
+    assert eng.lab["mode"] == "live"
+    assert eng.state["equity_paper"] != plain_eq                       # live: the model-sized account drives signals
+    eng.store.update_settings(sizing="shadow")
+    eng.cycle()
+    assert eng.state["equity_paper"] == plain_eq                       # and back: the live account is unchanged

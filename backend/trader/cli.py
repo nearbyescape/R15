@@ -40,6 +40,8 @@ def main():
     sub.add_parser("expand", help="four pre-registered ideas for more trades / profit on the live system")
     sub.add_parser("frontier", help="profit vs risk at each base-risk level, with and without model sizing")
     sub.add_parser("diversify", help="strategies that earn when trend loses (lower drawdown, more trades)")
+    sub.add_parser("mlmoves", help="ML model trained on triple-barrier profit moves")
+    sub.add_parser("sizing-train", help="train the live model-sizing model (writes trader/live/models/sizing.joblib)")
     a = ap.parse_args()
 
     if a.cmd == "download":
@@ -91,3 +93,9 @@ def main():
     elif a.cmd == "diversify":
         from trader.diversify import report as diversify_report
         print(f"Report: {diversify_report(REPORTS_DIR / f'diversify-{date.today().isoformat()}.md')}")
+    elif a.cmd == "mlmoves":
+        from trader.mlmoves import report as mlmoves_report
+        print(f"Report: {mlmoves_report(REPORTS_DIR / f'mlmoves-{date.today().isoformat()}.md')}")
+    elif a.cmd == "sizing-train":
+        from trader.live.sizing import train
+        train()

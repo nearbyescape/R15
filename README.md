@@ -88,6 +88,18 @@ npx expo prebuild -p android && cd android && ./gradlew assembleRelease
   latest 4h bar. No "closed" alerts are sent for the removed trades, and from then on trades open only on new
   breakouts. Exchange positions are never touched.
 
+## Model sizing (Lab)
+A gradient-boosted model (meta-labeling) rates every breakout signal from the market at the signal bar and sizes
+it x0.5 to x1.5: strong breakouts larger, weak ones smaller; on average sizes stay about the same. In research it
+raised return by about a third at the same drawdown in Jan 2024-May 2026 (`reports/expand-*`, `frontier-*`).
+- **Shadow (default):** the engine runs a second, model-sized paper account beside the live one and shows both on
+  the admin page's **Lab** card, counted only after the model's training data ends (out of sample). Every new
+  order also shows the model's rating (strong / average / weak) for information.
+- **Live:** one switch on the Lab card. Order sizes then include the model's rating; trades are unchanged.
+- **Retrain** on fresh research data with `python -m trader sizing-train` (writes
+  `backend/trader/live/models/sizing.joblib`), then rebuild the image. scikit-learn is pinned to the version that
+  trained the file; if the file or version doesn't match, the engine runs without model sizing and says why.
+
 ## Live charts and signals
 - **Candles** come from `/api/candles/{asset}?interval=1m|5m|15m|1h|4h`, which the server fetches from Binance
   USD-M futures (cached for 3 s). Each chart then streams its own candles from Binance and folds every trade tick

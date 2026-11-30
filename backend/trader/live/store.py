@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS push_tokens (token TEXT PRIMARY KEY, platform TEXT, created INTEGER, enabled INTEGER DEFAULT 1,
     username TEXT);
 """
-DEFAULT_SETTINGS = {"risk_level": "standard"}          # global (super admin); capital is per user
+DEFAULT_SETTINGS = {"risk_level": "standard", "sizing": "shadow"}   # global (super admin); capital is per user
 
 
 class _Result:
