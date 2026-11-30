@@ -18,16 +18,21 @@ interface Native {
   openNotificationSettings(): void;
 }
 
-const N = requireOptionalNativeModule<Native>("KorouxLive");
+let N: Native | null = null;
+try { N = requireOptionalNativeModule<Native>("KorouxLive"); } catch { N = null; }
+/** Native calls never throw into the UI: a failing alert service must not take the app down. */
+function safe<T>(fn: () => T | undefined, fallback: T): T {
+  try { const v = fn(); return v === undefined ? fallback : v; } catch { return fallback; }
+}
 
 export const available = !!N;
-export const start = (baseUrl: string, token: string) => N?.start(baseUrl, token) ?? false;
-export const stop = () => N?.stop();
-export const isRunning = () => N?.isRunning() ?? false;
-export const isEnabled = () => N?.isEnabled() ?? false;
-export const setAppVisible = (visible: boolean) => N?.setAppVisible(visible);
-export const isIgnoringBatteryOptimizations = () => N?.isIgnoringBatteryOptimizations() ?? true;
-export const requestIgnoreBatteryOptimizations = () => N?.requestIgnoreBatteryOptimizations();
-export const ensureChannels = () => N?.ensureChannels();
-export const notificationsAllowed = () => N?.notificationsAllowed() ?? false;
-export const openNotificationSettings = () => N?.openNotificationSettings();
+export const start = (baseUrl: string, token: string) => safe(() => N?.start(baseUrl, token), false);
+export const stop = () => { safe(() => N?.stop(), undefined); };
+export const isRunning = () => safe(() => N?.isRunning(), false);
+export const isEnabled = () => safe(() => N?.isEnabled(), false);
+export const setAppVisible = (visible: boolean) => { safe(() => N?.setAppVisible(visible), undefined); };
+export const isIgnoringBatteryOptimizations = () => safe(() => N?.isIgnoringBatteryOptimizations(), true);
+export const requestIgnoreBatteryOptimizations = () => { safe(() => N?.requestIgnoreBatteryOptimizations(), undefined); };
+export const ensureChannels = () => { safe(() => N?.ensureChannels(), undefined); };
+export const notificationsAllowed = () => safe(() => N?.notificationsAllowed(), false);
+export const openNotificationSettings = () => { safe(() => N?.openNotificationSettings(), undefined); };

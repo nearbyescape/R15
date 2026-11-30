@@ -4,6 +4,7 @@ import { connectEngine, get } from "./api";
 import { AggTrade, connectBinance } from "./binance";
 import { ASSETS, NAME, SYMBOL } from "./config";
 import { notify } from "./alerts";
+import { pushTrade, TradeBuffer } from "./liveCandles";
 import { price } from "./format";
 import type { Activity, ChartData, Order, Overview, Performance, Position, SignalEvent, Tick } from "./types";
 
@@ -24,6 +25,7 @@ export function useDashboard() {
   const [stats, setStats] = useState({ tps: 0, latency: 0 });
 
   const tickBuf = useRef<Record<string, Tick>>({});
+  const trades = useRef<Record<string, TradeBuffer>>({});            // every trade, for the millisecond tick chart
   const latencies = useRef<number[]>([]);
   const tradeCount = useRef(0);
   const lastWatch = useRef<Record<string, number>>({});
@@ -84,6 +86,7 @@ export function useDashboard() {
       tradeCount.current += 1;
       const prev = tickBuf.current[asset]?.price ?? t.price;
       tickBuf.current[asset] = { price: t.price, prev, ts: t.tradeTime, latency };
+      pushTrade((trades.current[asset] ??= { seq: 0, pts: [] }), t.tradeTime, t.price, t.qty);
       // "what the machine is watching": distance to breakout triggers and stops, every 2.5 s per asset
       if (now - (lastWatch.current[asset] || 0) > 2500) {
         lastWatch.current[asset] = now;
@@ -113,7 +116,7 @@ export function useDashboard() {
   }), [positions, ticks]);
 
   return { overview, signals, positions: livePositions, orders, performance, charts, activity, ticks, engineUp,
-    feed, stats, reload: loadAll };
+    feed, stats, trades: trades.current, reload: loadAll };
 }
 
 function watchMessage(asset: string, px: number, c: ChartData | undefined, positions: Position[]): string | null {

@@ -172,7 +172,11 @@ async def security_headers(request: Request, call_next):
     if path.startswith("/api/"):
         h["Cache-Control"] = "no-store"
     elif path.startswith("/_next/static/"):
-        h["Cache-Control"] = "public, max-age=31536000, immutable"
+        h["Cache-Control"] = "public, max-age=31536000, immutable"      # content-hashed: never changes
+    else:
+        # pages, sounds, icons: always revalidate (cheap 304 via ETag). Without this, browsers reuse an old page
+        # for hours after a deploy (heuristic caching), and new features seem not to arrive.
+        h["Cache-Control"] = "no-cache"
     return response
 app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("KX_ORIGINS", "http://localhost:3000").split(","),
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
@@ -212,6 +216,31 @@ def _ip(request: Request) -> str:
 
 
 # --------------------------------------------------------------------------------- public endpoints
+client_error_limit = RateLimiter(max_failures=30, window=600, lockout=600)
+
+
+class ClientError(BaseModel):
+    message: str = Field("", max_length=2000)
+    stack: str = Field("", max_length=6000)
+    where: str = Field("", max_length=100)
+    version: str = Field("", max_length=40)
+    platform: str = Field("", max_length=40)
+
+
+@app.post("/api/client-error")
+def client_error(body: ClientError, request: Request):
+    """Crash reports from the apps (also before sign-in), shown to the super admin. Rate-limited per IP."""
+    key = f"ce:{_ip(request)}"
+    if client_error_limit.locked(key):
+        return {"ok": False}
+    client_error_limit.fail(key)
+    user, _ = auth.session_user(_token(request))
+    who = user["username"] if user else "signed out"
+    admin_log.emit("app.error", f"{body.platform or 'app'} {body.version} ({who}) at {body.where or '?'}: {body.message[:400]}",
+                   level="error", data={"stack": body.stack[:3000]})
+    return {"ok": True}
+
+
 @app.get("/api/health")
 def health():
     return {"ok": True, "product": PRODUCT_NAME, "time": now_ms()}

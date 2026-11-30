@@ -43,14 +43,14 @@ function Dashboard({ me }: { me: Me }) {
       <Navbar feed={d.feed} latency={d.stats.latency} engineUp={d.engineUp} alerts={alerts} onAlerts={toggleAlerts} onSettings={() => setSettingsOpen(true)} me={me} />
       <Ticker markets={d.overview?.markets ?? []} ticks={d.ticks} />
       <div className="mx-auto mt-6 max-w-[1400px] space-y-6 px-4 sm:px-6">
-        <Hero overview={d.overview} perf={d.performance} />
+        <Hero overview={d.overview} perf={d.performance} positions={d.positions} orders={d.orders} />
         <Markets markets={d.overview?.markets ?? []} ticks={d.ticks} />
         <div className="grid gap-6 xl:grid-cols-[1fr_420px]">
-          <LiveChart charts={d.charts} ticks={d.ticks} />
+          <LiveChart charts={d.charts} ticks={d.ticks} trades={d.trades} />
           <ActivityPanel activity={d.activity} tps={d.stats.tps} latency={d.stats.latency} />
         </div>
         <div className="grid gap-6 xl:grid-cols-[1fr_420px]">
-          <Positions positions={d.positions} orders={d.orders} />
+          <Positions positions={d.positions} orders={d.orders} charts={d.charts} ticks={d.ticks} />
           <SignalFeed signals={d.signals} positions={d.positions} orders={d.orders} ticks={d.ticks} charts={d.charts} />
         </div>
         <Learn />

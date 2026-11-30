@@ -26,3 +26,21 @@ export function clipLine(points: { time: number; value: number }[], t0: number, 
   if (last && last.time < t1) out.push({ time: t1, value: last.value });
   return out;
 }
+
+/** Chart modes: "tick" plots every single trade (millisecond timestamps); the rest are candle timeframes. */
+export type Mode = "tick" | Interval;
+export const MODES: Mode[] = ["tick", ...INTERVALS];
+export const MODE_LABEL: Record<Mode, string> = { tick: "Ticks", "1m": "1m", "15m": "15m", "1h": "1h", "4h": "4h" };
+
+/** Every trade of one market, newest last (a rolling window). seq orders trades that share a millisecond. */
+export interface TradePoint { seq: number; t: number; p: number; q: number }
+export interface TradeBuffer { seq: number; pts: TradePoint[] }
+export function pushTrade(buf: TradeBuffer, t: number, p: number, q: number, keep = 3000) {
+  buf.seq += 1;
+  buf.pts.push({ seq: buf.seq, t, p, q });
+  if (buf.pts.length > keep * 1.25) buf.pts.splice(0, buf.pts.length - keep);
+}
+export const msClock = (t: number) => {
+  const d = new Date(t), z = (n: number, l = 2) => String(n).padStart(l, "0");
+  return `${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}.${z(d.getMilliseconds(), 3)}`;
+};

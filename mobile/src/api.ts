@@ -22,8 +22,15 @@ async function handle<T>(r: Response): Promise<T> {
   return r.json();
 }
 
-export async function get<T>(path: string): Promise<T> {
-  return handle<T>(await fetch(API_URL + path, { headers: headers() }));
+export async function get<T>(path: string, timeoutMs = 20000): Promise<T> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);          // a dead network must not hang the app
+  try {
+    return await handle<T>(await fetch(API_URL + path, { headers: headers(), signal: ctl.signal }));
+  } catch (e) {
+    if ((e as Error)?.name === "AbortError") throw new Error("The KorouX server did not answer in time.");
+    throw e;
+  } finally { clearTimeout(timer); }
 }
 export async function send<T>(path: string, method: string, body?: unknown): Promise<T> {
   return handle<T>(await fetch(API_URL + path, { method, headers: headers(true), body: body ? JSON.stringify(body) : undefined }));

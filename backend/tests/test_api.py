@@ -234,3 +234,19 @@ def test_fresh_start_is_super_admin_only_and_needs_confirmation(monkeypatch):
         assert c.post("/api/admin/fresh-start", json={"confirm": "yes"}).status_code == 400
         r = c.post("/api/admin/fresh-start", json={"confirm": "fresh start"}).json()
         assert r["closed_positions"] == 3 and r["new_orders"] == 0 and ran == [1]
+
+
+def test_pages_always_revalidate_so_deploys_show_at_once():
+    with TestClient(api.app) as c:
+        assert c.get("/login/").headers["cache-control"] == "no-cache"
+        assert c.get("/api/health").headers["cache-control"] == "no-store"
+
+
+def test_app_crash_reports_reach_the_super_admin_only():
+    with TestClient(api.app) as c:
+        r = c.post("/api/client-error", json={"message": "TypeError: boom", "where": "Main", "platform": "android", "version": "1.0.0"})
+        assert r.json()["ok"]
+        _login(c)
+        msgs = [e["message"] for e in c.get("/api/admin/activity").json()]
+        assert any("TypeError: boom" in m and "android" in m for m in msgs)
+        assert not any("boom" in e["message"] for e in c.get("/api/activity?limit=2000").json())

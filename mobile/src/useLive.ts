@@ -5,6 +5,7 @@ import { AggTrade, connectBinance } from "./binance";
 import { ASSETS, NAME, SYMBOL } from "./config";
 import { price } from "./format";
 import { playSound, soundFor } from "./notifications";
+import { pushTrade, TradeBuffer } from "./liveCandles";
 import type { Activity, ChartData, Order, Overview, Performance, Position, SignalEvent, Tick } from "./types";
 
 const ASSET_OF: Record<string, string> = Object.fromEntries(Object.entries(SYMBOL).map(([a, s]) => [s, a]));
@@ -22,6 +23,7 @@ export function useLive(onSignal?: (e: SignalEvent) => void) {
   const [feed, setFeed] = useState<"live" | "connecting" | "down">("connecting");
   const [stats, setStats] = useState({ tps: 0, latency: 0 });
   const buf = useRef<Record<string, Tick>>({});
+  const trades = useRef<Record<string, TradeBuffer>>({});          // every trade, for the millisecond tick chart
   const lat = useRef<number[]>([]);
   const count = useRef(0);
   const lastWatch = useRef<Record<string, number>>({});
@@ -62,6 +64,7 @@ export function useLive(onSignal?: (e: SignalEvent) => void) {
       lat.current.push(latency); if (lat.current.length > 200) lat.current.shift();
       count.current += 1;
       buf.current[asset] = { price: t.price, prev: buf.current[asset]?.price ?? t.price, ts: t.tradeTime, latency };
+      pushTrade((trades.current[asset] ??= { seq: 0, pts: [] }), t.tradeTime, t.price, t.qty, 1500);
       if (now - (lastWatch.current[asset] || 0) > 3000) {
         lastWatch.current[asset] = now;
         const msg = watch(asset, t.price, chartsRef.current[asset], posRef.current);
@@ -83,7 +86,7 @@ export function useLive(onSignal?: (e: SignalEvent) => void) {
     return { ...p, mark: t.price, pnl, r: p.risk0 ? pnl / p.risk0 : p.r };   // R vs the initial risk
   }), [positions, ticks]);
 
-  return { overview, signals, positions: livePositions, orders, performance, charts, activity, ticks, engineUp, feed, stats, reload: load };
+  return { overview, signals, positions: livePositions, orders, performance, charts, activity, ticks, trades: trades.current, engineUp, feed, stats, reload: load };
 }
 
 function watch(asset: string, px: number, c: ChartData | undefined, positions: Position[]): string {

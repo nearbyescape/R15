@@ -7,7 +7,7 @@ import { useTheme } from "../theme";
 import { T } from "./ui";
 
 /** The trade in R (1R = risk at entry): risk left, profit right (shorts mirrored); darker green = profit locked by the stop. */
-export function PriceBar({ v, asset }: { v: LiveView; asset: string }) {
+export function PriceBar({ v, asset, legend = true }: { v: LiveView; asset: string; legend?: boolean }) {
   const t = useTheme();
   const b = barGeometry(v);
   const pos = useSharedValue(50);
@@ -41,12 +41,12 @@ export function PriceBar({ v, asset }: { v: LiveView; asset: string }) {
       <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 4 }}>
         <T size={9} w="bold" color={t.muted}>← RISK</T><T size={9} w="bold" color={t.muted}>PROFIT →</T>
       </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 2, marginTop: 2 }}>
+      {legend && <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 2, marginTop: 2 }}>
         <Legend c={t.loss} text={`Stop ${price(v.stop, asset)}${b.locked ? ` (locks ${fmtR(b.stopR)})` : ""}`} />
         <Legend c={t.ink} text={`${entryWord} ${price(v.entry, asset)}`} />
         {b.nowR != null && <Legend round c={dot === t.ink ? t.ink : dot} text={`Now ${price(v.now, asset)}${v.kind === "open" ? ` (${fmtR(b.nowR)})` : ""}`} />}
         {b.exitR != null && <Legend round c={b.exitR >= 0 ? t.gain : t.loss} text={`Exit ${price(v.exit, asset)}`} />}
-      </View>
+      </View>}
     </View>
   );
 }

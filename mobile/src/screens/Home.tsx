@@ -1,6 +1,6 @@
-import { Image, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import Animated, { FadeInDown, FadeInUp } from "react-native-reanimated";
-import { CountdownRing } from "../components/CountdownRing";
+import { dur, useNow } from "../components/HoldGuide";
 import { ActivityRow } from "../components/Items";
 import { Sparkline } from "../components/Sparkline";
 import { Card, Flash, LiveDot, Pill, T } from "../components/ui";
@@ -13,28 +13,7 @@ export function Home({ d, onOpenChart }: { d: ReturnType<typeof useLive>; onOpen
   const markets = d.overview?.markets ?? [];
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 120 }}>
-      <Animated.View entering={FadeInUp.duration(500)} style={{ backgroundColor: t.hero, borderRadius: 26, padding: 20, overflow: "hidden" }}>
-        <Image source={require("../../assets/emblem-white.png")} accessibilityIgnoresInvertColors
-          style={{ position: "absolute", right: -46, top: -40, width: 190, height: 190, opacity: 0.08, transform: [{ rotate: "-12deg" }] }} />
-        <Pill label="BTC · ETH · GOLD · SILVER · 4H" bg="rgba(200,238,85,0.15)" color="#C8EE55" />
-        <T w="black" size={30} color="#fff" style={{ marginTop: 12, lineHeight: 34 }}>Trend signals,{"\n"}<T w="black" size={30} color="#C8EE55">live.</T></T>
-        <View style={{ flexDirection: "row", alignItems: "center", marginTop: 16, gap: 16 }}>
-          <CountdownRing />
-          <View style={{ flex: 1, gap: 6 }}>
-            <T size={11} w="bold" color="rgba(255,255,255,0.55)">NEXT 4H CLOSE</T>
-            <T size={13} color="rgba(255,255,255,0.85)">Engine scans every market 20 s after the bar closes.</T>
-            <T size={12} w="bold" color="#C8EE55">{`${d.overview?.positions ?? 0} open · ${d.overview?.orders ?? 0} pending`}</T>
-          </View>
-        </View>
-        <View style={{ flexDirection: "row", gap: 8, marginTop: 16 }}>
-          {[["Paper equity", d.performance ? usd(d.performance.equity_now).split(".")[0] : "—"], ["Return", d.performance ? pct(d.performance.return_pct) : "—"], ["Feed", d.feed === "live" ? `${d.stats.latency} ms` : d.feed]].map(([k, v]) => (
-            <View key={k} style={{ flex: 1, backgroundColor: "rgba(255,255,255,0.06)", borderRadius: 16, padding: 10 }}>
-              <T size={10} w="bold" color="rgba(255,255,255,0.5)">{k.toUpperCase()}</T>
-              <T w="black" size={15} color="#fff" numberOfLines={1}>{v}</T>
-            </View>
-          ))}
-        </View>
-      </Animated.View>
+      <Animated.View entering={FadeInUp.duration(400)}><StatusStrip d={d} /></Animated.View>
 
       {markets.map((m, i) => {
         const live = d.ticks[m.asset]?.price ?? m.price;
@@ -83,4 +62,30 @@ function feedForPhone(all: ReturnType<typeof useLive>["activity"]) {
     if (out.length >= 25) break;
   }
   return out;
+}
+
+/** Minimal status: open P&L, return, trades and the next 4h close, with a hairline progress bar. */
+function StatusStrip({ d }: { d: ReturnType<typeof useLive> }) {
+  const t = useTheme();
+  const now = useNow(1000);
+  const BAR = 4 * 3600, next = Math.ceil(now / BAR) * BAR, frac = 1 - (next - now) / BAR;
+  const pnl = d.positions.reduce((s, p) => s + p.pnl, 0), r = d.positions.reduce((s, p) => s + p.r, 0);
+  const cell = (label: string, value: string, sub: string, color?: string, dot = false) => (
+    <View style={{ width: "50%", padding: 14, gap: 2 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>{dot ? <LiveDot color={t.gain} /> : null}<T size={10} w="bold" color={t.muted}>{label}</T></View>
+      <T w="black" size={22} color={color ?? t.ink}>{value}</T>
+      <T size={11} w="semibold" color={t.muted} numberOfLines={1}>{sub}</T>
+    </View>
+  );
+  return (
+    <Card style={{ overflow: "hidden" }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+        {cell("OPEN P&L", `${pnl >= 0 ? "+" : ""}${usd(pnl)}`, `USDT · ${r >= 0 ? "+" : ""}${r.toFixed(2)}R`, pnl >= 0 ? t.gain : t.loss, true)}
+        {cell("RETURN", d.performance ? pct(d.performance.return_pct) : "—", "paper account")}
+        {cell("TRADES", `${d.positions.length} open`, d.orders.length ? `${d.orders.length} order(s) to place` : "no orders pending")}
+        {cell("NEXT 4H CLOSE", dur(next - now), d.feed === "live" ? `live feed · ${d.stats.latency} ms` : `feed ${d.feed}`)}
+      </View>
+      <View style={{ height: 3, backgroundColor: t.soft }}><View style={{ height: 3, width: `${frac * 100}%`, backgroundColor: t.limeDeep }} /></View>
+    </Card>
+  );
 }

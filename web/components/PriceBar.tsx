@@ -8,7 +8,7 @@ import { barGeometry, fmtR, LiveView } from "@/lib/signalLive";
  * right (shorts are mirrored): pink = what the initial stop risked, green = profit, darker green = profit the
  * stop has already locked in. Ticks mark every R of profit.
  */
-export function PriceBar({ v, asset, compact = false }: { v: LiveView; asset: string; compact?: boolean }) {
+export function PriceBar({ v, asset, compact = false, legend = true }: { v: LiveView; asset: string; compact?: boolean; legend?: boolean }) {
   const b = barGeometry(v);
   if (!b) return null;
   const { pct } = b;
@@ -34,7 +34,7 @@ export function PriceBar({ v, asset, compact = false }: { v: LiveView; asset: st
         )}
       </div>
       <div className="mt-1 flex justify-between text-[9.5px] font-bold uppercase tracking-wider text-muted/80"><span>← risk</span><span>profit →</span></div>
-      <div className="num mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] font-semibold">
+      {legend && <div className="num mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] font-semibold">
         <span className="flex items-center gap-1 text-loss"><i className="inline-block h-2.5 w-0.5 rounded bg-loss" />Stop {price(v.stop, asset)}
           {b.locked ? <span className="text-gain">(locks {fmtR(b.stopR)})</span> : null}</span>
         <span className="flex items-center gap-1 text-ink"><i className="inline-block h-2.5 w-0.5 rounded bg-ink" />{entryWord} {price(v.entry, asset)}</span>
@@ -43,7 +43,7 @@ export function PriceBar({ v, asset, compact = false }: { v: LiveView; asset: st
         {b.exitR != null && <span className={`flex items-center gap-1 ${b.exitR >= 0 ? "text-gain" : "text-loss"}`}><i className={`inline-block h-2 w-2 rounded-full ${b.exitR >= 0 ? "bg-gain" : "bg-loss"}`} />
           Exit {price(v.exit, asset)}</span>}
         {!compact && <span className="text-muted">· ticks every {b.step}R</span>}
-      </div>
+      </div>}
     </div>
   );
 }

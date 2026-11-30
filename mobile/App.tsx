@@ -1,11 +1,13 @@
 import { Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold, useFonts } from "@expo-google-fonts/manrope";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, AppState, BackHandler, Image, Linking, Pressable, View, useColorScheme } from "react-native";
+import { ActivityIndicator, Alert, AppState, BackHandler, Image, Linking, Pressable, Text, View, useColorScheme } from "react-native";
 import Animated, { FadeIn, FadeInUp, FadeOutUp, useAnimatedStyle, withSpring } from "react-native-reanimated";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { get, send, setOnAuthLost } from "./src/api";
+import { AuthRequired, get, send, setOnAuthLost } from "./src/api";
 import { LiveDot, T } from "./src/components/ui";
+import { CrashScreen, ErrorBoundary } from "./src/components/ErrorBoundary";
+import { installGlobalHandler } from "./src/crash";
 import { askBatteryExemption, batteryExempt, enableNotifications, notificationsOn, resumeLiveAlerts, setAppVisible,
   stopLiveAlerts } from "./src/notifications";
 import { ChartScreen } from "./src/screens/ChartScreen";
@@ -22,25 +24,61 @@ import { useLive } from "./src/useLive";
 const TABS = [["home", "Home"], ["chart", "Chart"], ["signals", "Signals"], ["positions", "Positions"], ["settings", "You"]] as const;
 type Tab = (typeof TABS)[number][0];
 
+/** Shown while starting: never a blank screen. Uses system fonts (the app fonts may still be loading). */
+function Boot({ dark, status, onRetry }: { dark: boolean; status: string; onRetry?: () => void }) {
+  const fg = dark ? "#fff" : "#121319";
+  return (
+    <View style={{ flex: 1, backgroundColor: dark ? "#0C0D11" : "#F6F7F4", alignItems: "center", justifyContent: "center", padding: 32 }}>
+      <Image source={require("./assets/logo-black.png")} style={{ width: 200, height: 40, tintColor: fg }} resizeMode="contain" />
+      {onRetry ? null : <ActivityIndicator color={dark ? "#C8EE55" : "#121319"} style={{ marginTop: 28 }} />}
+      <Text style={{ color: dark ? "rgba(255,255,255,0.7)" : "#494B57", marginTop: 14, fontSize: 14, textAlign: "center", lineHeight: 20 }}>{status}</Text>
+      {onRetry ? (
+        <Pressable onPress={onRetry} style={{ marginTop: 18, backgroundColor: "#C8EE55", borderRadius: 999, paddingVertical: 12, paddingHorizontal: 28 }}>
+          <Text style={{ color: "#121319", fontWeight: "800", fontSize: 15 }}>Try again</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 export default function App() {
-  const [fontsLoaded] = useFonts({ Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold });
+  const [fontsLoaded, fontError] = useFonts({ Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold });
+  const [fontWait, setFontWait] = useState(true);
   const [me, setMe] = useState<Me | null | undefined>(undefined);       // undefined = checking
+  const [bootError, setBootError] = useState("");
+  const [fatal, setFatal] = useState<Error | null>(null);
   const check = useCallback(async () => {
+    setBootError("");
     if (!(await loadToken())) { setMe(null); return; }
-    try { setMe(await get<Me>("/api/auth/me")); } catch { setMe(null); }
+    try { setMe(await get<Me>("/api/auth/me", 12000)); }
+    catch (e) {
+      if (e instanceof AuthRequired) setMe(null);                         // session ended: sign in again
+      else { setMe(undefined); setBootError((e as Error).message || "Can't reach the KorouX server."); }
+    }
   }, []);
-  useEffect(() => { setOnAuthLost(() => { clearToken(); setMe(null); }); check(); }, [check]);
+  useEffect(() => {
+    installGlobalHandler(setFatal);
+    setOnAuthLost(() => { clearToken(); setMe(null); });
+    check();
+    const t = setTimeout(() => setFontWait(false), 4000);              // fonts slow? carry on with system fonts
+    return () => clearTimeout(t);
+  }, [check]);
   const t = useTheme();
   const scheme = useColorScheme();
-  if (!fontsLoaded || me === undefined) return <View style={{ flex: 1, backgroundColor: t.canvas }} />;
+  const signOut = async () => { stopLiveAlerts(); await send("/api/auth/logout", "POST").catch(() => undefined); await clearToken(); setMe(null); };
+  if (fatal) return <CrashScreen error={fatal} onRetry={() => { setFatal(null); check(); }} onSignOut={signOut} />;
+  if (bootError) return <Boot dark={scheme === "dark"} status={`Can't reach KorouX: ${bootError}`} onRetry={check} />;
+  if ((!fontsLoaded && !fontError && fontWait) || me === undefined) return <Boot dark={scheme === "dark"} status="Connecting to KorouX…" />;
   return (
-    <SafeAreaProvider>
-      <StatusBar style={scheme === "dark" ? "light" : "dark"} />
-      <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }} edges={["top"]}>
-        {me ? <Main me={me} onSignOut={async () => { stopLiveAlerts(); await send("/api/auth/logout", "POST").catch(() => undefined); await clearToken(); setMe(null); }} />
-          : <Login onSignedIn={check} />}
-      </SafeAreaView>
-    </SafeAreaProvider>
+    <ErrorBoundary where="App" onSignOut={signOut}>
+      <SafeAreaProvider>
+        <StatusBar style={scheme === "dark" ? "light" : "dark"} />
+        <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }} edges={["top"]}>
+          {me ? <ErrorBoundary where="Main" onSignOut={signOut}><Main me={me} onSignOut={signOut} /></ErrorBoundary>
+            : <ErrorBoundary where="Login"><Login onSignedIn={check} /></ErrorBoundary>}
+        </SafeAreaView>
+      </SafeAreaProvider>
+    </ErrorBoundary>
   );
 }
 
