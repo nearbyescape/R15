@@ -36,11 +36,12 @@ export async function send<T>(path: string, method: string, body?: unknown): Pro
   return handle<T>(await fetch(API_URL + path, { method, headers: headers(true), body: body ? JSON.stringify(body) : undefined }));
 }
 
-export function connectEngine(onMessage: (m: any) => void, onStatus: (up: boolean) => void): () => void {
+/** trades=true also subscribes to the server's relay of live Binance trades (works where Binance is blocked). */
+export function connectEngine(onMessage: (m: any) => void, onStatus: (up: boolean) => void, trades = false): () => void {
   let ws: WebSocket | null = null, closed = false, retry = 1000;
   let ping: ReturnType<typeof setInterval> | undefined;
   const open = () => {
-    ws = new WebSocket(`${WS_URL}?token=${encodeURIComponent(getToken() ?? "")}`);
+    ws = new WebSocket(`${WS_URL}?token=${encodeURIComponent(getToken() ?? "")}${trades ? "&trades=1" : ""}`);
     ws.onopen = () => { retry = 1000; onStatus(true); ping = setInterval(() => ws?.readyState === 1 && ws.send("ping"), 20000); };
     ws.onmessage = (e) => { try { onMessage(JSON.parse(String(e.data))); } catch { /* ignore */ } };
     ws.onclose = (e) => {

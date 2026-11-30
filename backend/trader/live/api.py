@@ -29,6 +29,7 @@ from trader.live.auth import COOKIE, SESSION_SECONDS, Auth, AuthError, Captcha, 
 from trader.live.engine import Engine
 from trader.live.provider import FAPI, MarketData
 from trader.live.push import ExpoPush
+from trader.live.relay import TradeRelay
 from trader.live.store import Store
 from trader.live.system import ASSETS, BAR_HOURS, DISPLAY, LOOKBACKS, PRODUCT_NAME, RISK_LEVELS, SYMBOLS
 
@@ -80,6 +81,7 @@ class Hub:
     def __init__(self):
         self.clients: dict[WebSocket, str] = {}
         self.signals_only: set[WebSocket] = set()      # phones' background connections: signals + pings only
+        self.trade_subs: set[WebSocket] = set()        # screens that want the relayed Binance trades (?trades=1)
         self.loop: asyncio.AbstractEventLoop | None = None
 
     def publish(self, msg: dict, per_user=None, only_user: str | None = None) -> None:
@@ -93,12 +95,18 @@ class Hub:
             out = per_user(user, msg) if per_user else msg
             asyncio.run_coroutine_threadsafe(self._send(ws, out), self.loop)
 
+    def publish_trades(self, msg: dict) -> None:
+        """Called on the event loop by the relay: only to screens that subscribed."""
+        for ws in list(self.trade_subs):
+            asyncio.create_task(self._send(ws, msg))
+
     async def _send(self, ws: WebSocket, msg: dict):
         try:
             await ws.send_json(msg)
         except Exception:
             self.clients.pop(ws, None)
             self.signals_only.discard(ws)
+            self.trade_subs.discard(ws)
 
     def live_count(self) -> int:
         return len(self.clients)
@@ -106,6 +114,7 @@ class Hub:
 
 hub = Hub()
 log.listeners.append(lambda ev: hub.publish({"type": "activity", "event": ev}))
+relay = TradeRelay([SYMBOLS[a] for a in ASSETS], hub.publish_trades, log)
 
 
 def run_cycle() -> list[dict]:
@@ -143,10 +152,12 @@ async def scheduler():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     hub.loop = asyncio.get_running_loop()
-    task = asyncio.create_task(scheduler()) if os.environ.get("KX_SCHEDULER", "1") != "0" else None
+    tasks = [asyncio.create_task(scheduler())] if os.environ.get("KX_SCHEDULER", "1") != "0" else []
+    if os.environ.get("KX_RELAY", "1") != "0":
+        tasks += [asyncio.create_task(relay.run()), asyncio.create_task(relay.pump())]
     yield
-    if task:
-        task.cancel()
+    for t in tasks:
+        t.cancel()
 
 
 app = FastAPI(title=f"{PRODUCT_NAME} API", lifespan=lifespan)
@@ -243,7 +254,9 @@ def client_error(body: ClientError, request: Request):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "product": PRODUCT_NAME, "time": now_ms()}
+    return {"ok": True, "product": PRODUCT_NAME, "time": now_ms(),
+            "relay": {"connected": relay.connected, "trades": relay.count,
+                      "last_trade_s_ago": round(time.time() - relay.last_trade, 1) if relay.last_trade else None}}
 
 
 @app.get("/api/auth/captcha")
@@ -551,6 +564,8 @@ async def ws(websocket: WebSocket):
     hub.clients[websocket] = user["username"]
     if websocket.query_params.get("mode") == "signals":
         hub.signals_only.add(websocket)
+    elif websocket.query_params.get("trades") == "1":
+        hub.trade_subs.add(websocket)
     try:
         if websocket in hub.signals_only:
             last = store.events(1)
@@ -566,6 +581,7 @@ async def ws(websocket: WebSocket):
     finally:
         hub.clients.pop(websocket, None)
         hub.signals_only.discard(websocket)
+        hub.trade_subs.discard(websocket)
 
 
 # --------------------------------------------------------------------------------- web app (same origin)

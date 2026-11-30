@@ -24,6 +24,9 @@ export function useLive(onSignal?: (e: SignalEvent) => void) {
   const [stats, setStats] = useState({ tps: 0, latency: 0 });
   const buf = useRef<Record<string, Tick>>({});
   const trades = useRef<Record<string, TradeBuffer>>({});          // every trade, for the millisecond tick chart
+  const lastAgg = useRef<Record<string, number>>({});
+  const lastTradeAt = useRef(0);
+  const dirty = useRef(false);
   const lat = useRef<number[]>([]);
   const count = useRef(0);
   const lastWatch = useRef<Record<string, number>>({});
@@ -52,33 +55,46 @@ export function useLive(onSignal?: (e: SignalEvent) => void) {
         setSignals((s) => [ev, ...s].slice(0, 60));
         playSound(soundFor(ev.type)); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
         onSignalRef.current?.(ev);
+      } else if (m.type === "trades") {                    // relayed by the server: [sym, px, qty, T, E, id]
+        for (const x of m.t as [string, number, number, number, number, number][])
+          handleTrade.current({ symbol: x[0], price: x[1], qty: x[2], tradeTime: x[3], eventTime: x[4], agg: x[5] });
       } else if (m.type === "fresh_start") { setSignals([]); setPositions([]); setOrders([]); load(); }
       else if (m.type === "cycle") { setOverview((prev) => mergeOverview(prev, m.overview)); load(); }
-    }, setEngineUp);
+    }, setEngineUp, true);
   }, [load, push]);
 
+  // Live trades arrive two ways: straight from Binance, and relayed by the KorouX server (mobile networks often
+  // block Binance). Whichever delivers a trade first wins; the Binance trade id drops the duplicate.
+  const handleTrade = useRef<(t: AggTrade) => void>(() => undefined);
+  handleTrade.current = (t: AggTrade) => {
+    const asset = ASSET_OF[t.symbol];
+    if (!asset || t.agg <= (lastAgg.current[t.symbol] ?? -1)) return;
+    lastAgg.current[t.symbol] = t.agg;
+    const now = Date.now(), latency = Math.max(0, now - t.eventTime);
+    lat.current.push(latency); if (lat.current.length > 200) lat.current.shift();
+    count.current += 1;
+    lastTradeAt.current = now;
+    dirty.current = true;
+    buf.current[asset] = { price: t.price, prev: buf.current[asset]?.price ?? t.price, ts: t.tradeTime, latency };
+    pushTrade((trades.current[asset] ??= { seq: 0, pts: [] }), t.tradeTime, t.price, t.qty, 1500);
+    if (now - (lastWatch.current[asset] || 0) > 3000) {
+      lastWatch.current[asset] = now;
+      const msg = watch(asset, t.price, chartsRef.current[asset], posRef.current);
+      push([{ id: `w${now}${asset}`, ts: now, stage: "watch.live", message: msg, asset, duration_ms: latency, level: "info", origin: "live" }]);
+    }
+  };
+
   useEffect(() => {
-    const onTrade = (t: AggTrade) => {
-      const asset = ASSET_OF[t.symbol]; if (!asset) return;
-      const now = Date.now(), latency = Math.max(0, now - t.eventTime);
-      lat.current.push(latency); if (lat.current.length > 200) lat.current.shift();
-      count.current += 1;
-      buf.current[asset] = { price: t.price, prev: buf.current[asset]?.price ?? t.price, ts: t.tradeTime, latency };
-      pushTrade((trades.current[asset] ??= { seq: 0, pts: [] }), t.tradeTime, t.price, t.qty, 1500);
-      if (now - (lastWatch.current[asset] || 0) > 3000) {
-        lastWatch.current[asset] = now;
-        const msg = watch(asset, t.price, chartsRef.current[asset], posRef.current);
-        push([{ id: `w${now}${asset}`, ts: now, stage: "watch.live", message: msg, asset, duration_ms: latency, level: "info", origin: "live" }]);
-      }
-    };
-    const dispose = connectBinance(ASSETS.map((a) => SYMBOL[a]), onTrade, setFeed);
-    const fast = setInterval(() => setTicks({ ...buf.current }), 250);
+    const dispose = connectBinance(ASSETS.map((a) => SYMBOL[a]), (t) => handleTrade.current(t), () => undefined);
+    const fast = setInterval(() => { if (dirty.current) { dirty.current = false; setTicks({ ...buf.current }); } }, 100);
     const slow = setInterval(() => {
       const l = [...lat.current].sort((a, b) => a - b);
       setStats({ tps: count.current, latency: l.length ? l[Math.floor(l.length / 2)] : 0 }); count.current = 0;
+      const quiet = Date.now() - lastTradeAt.current;          // "live" means trades are actually arriving
+      setFeed(lastTradeAt.current && quiet < 8000 ? "live" : lastTradeAt.current ? "down" : "connecting");
     }, 1000);
     return () => { dispose(); clearInterval(fast); clearInterval(slow); };
-  }, [push]);
+  }, []);
 
   const livePositions = useMemo(() => positions.map((p) => {
     const t = ticks[p.asset]; if (!t) return p;

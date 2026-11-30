@@ -45,7 +45,8 @@ export function useLiveCandles(asset: string, interval: Interval, tick?: Tick, f
         if (nb) upsert(nb);
       }
     }, 1000);
-    return () => { alive = false; dispose(); clearInterval(roll); };
+    const refresh = setInterval(load, 60_000);                  // self-heal: re-sync with the server each minute
+    return () => { alive = false; dispose(); clearInterval(roll); clearInterval(refresh); };
   }, [asset, interval]);
 
   useEffect(() => {                                      // every tick moves the forming candle

@@ -12,7 +12,7 @@ dependencies = ["pandas>=2.2", "numpy>=1.26", "pyarrow>=15", "requests>=2.31"]
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 ml = ["scikit-learn>=1.5"]
-live = ["fastapi==0.115.6", "uvicorn[standard]==0.32.1", "httpx==0.28.1", "Pillow==11.0.0"]
+live = ["fastapi==0.115.6", "uvicorn[standard]==0.32.1", "httpx==0.28.1", "Pillow==11.0.0", "websockets==17.4"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

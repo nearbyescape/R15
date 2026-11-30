@@ -1,6 +1,6 @@
 import { BINANCE_WS } from "./config";
 
-export interface AggTrade { symbol: string; price: number; eventTime: number; tradeTime: number; qty: number }
+export interface AggTrade { symbol: string; price: number; eventTime: number; tradeTime: number; qty: number; agg: number }
 export interface Kline { symbol: string; interval: string; openTime: number; open: number; high: number; low: number; close: number; closed: boolean }
 type Status = (s: "live" | "connecting" | "down") => void;
 
@@ -22,7 +22,7 @@ function stream(streams: string[], onData: (d: any) => void, onStatus?: Status, 
 /** Aggregate trades for every market (millisecond ticks). */
 export function connectBinance(symbols: string[], onTrade: (t: AggTrade) => void, onStatus: Status): () => void {
   return stream(symbols.map((s) => `${s.toLowerCase()}@aggTrade`), (d) => {
-    if (d?.e === "aggTrade") onTrade({ symbol: d.s, price: +d.p, eventTime: d.E, tradeTime: d.T, qty: +d.q });
+    if (d?.e === "aggTrade") onTrade({ symbol: d.s, price: +d.p, eventTime: d.E, tradeTime: d.T, qty: +d.q, agg: d.a });
   }, onStatus);
 }
 

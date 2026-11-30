@@ -26,6 +26,9 @@ export function useDashboard() {
 
   const tickBuf = useRef<Record<string, Tick>>({});
   const trades = useRef<Record<string, TradeBuffer>>({});            // every trade, for the millisecond tick chart
+  const lastAgg = useRef<Record<string, number>>({});                 // newest Binance trade id per market
+  const lastTradeAt = useRef(0);
+  const dirty = useRef(false);
   const latencies = useRef<number[]>([]);
   const tradeCount = useRef(0);
   const lastWatch = useRef<Record<string, number>>({});
@@ -67,45 +70,59 @@ export function useDashboard() {
       } else if (m.type === "fresh_start") {              // super admin restarted the paper account
         setSignals([]); setPositions([]); setOrders([]);
         loadAll();
+      } else if (m.type === "trades") {                   // trades relayed by the server: [sym, px, qty, T, E, id]
+        for (const x of m.t as [string, number, number, number, number, number][])
+          handleTrade.current({ symbol: x[0], price: x[1], qty: x[2], tradeTime: x[3], eventTime: x[4], agg: x[5] });
       } else if (m.type === "cycle") {
         setOverview((prev) => mergeOverview(prev, m.overview));
         loadAll();
       }
-    }, setEngineUp);
+    }, setEngineUp, true);
   }, [loadAll, pushActivity]);
 
-  // Binance: live trades (ms latency); each chart streams its own candles
+  // Live trades arrive two ways: straight from Binance, and relayed by the KorouX server (for networks that
+  // block Binance). Whichever delivers a trade first wins; the Binance trade id drops the duplicate.
+  const handleTrade = useRef<(t: AggTrade) => void>(() => undefined);
+  handleTrade.current = (t: AggTrade) => {
+    const asset = ASSET_OF[t.symbol];
+    if (!asset || t.agg <= (lastAgg.current[t.symbol] ?? -1)) return;
+    lastAgg.current[t.symbol] = t.agg;
+    const now = Date.now();
+    const latency = Math.max(0, now - t.eventTime);
+    latencies.current.push(latency);
+    if (latencies.current.length > 200) latencies.current.shift();
+    tradeCount.current += 1;
+    lastTradeAt.current = now;
+    dirty.current = true;
+    const prev = tickBuf.current[asset]?.price ?? t.price;
+    tickBuf.current[asset] = { price: t.price, prev, ts: t.tradeTime, latency };
+    pushTrade((trades.current[asset] ??= { seq: 0, pts: [] }), t.tradeTime, t.price, t.qty);
+    // "what the machine is watching": distance to breakout triggers and stops, every 2.5 s per asset
+    if (now - (lastWatch.current[asset] || 0) > 2500) {
+      lastWatch.current[asset] = now;
+      const msg = watchMessage(asset, t.price, chartsRef.current[asset], positionsRef.current);
+      if (msg) pushActivity([{ id: `w${now}${asset}`, ts: now, stage: "watch.live", message: msg, asset,
+        duration_ms: latency, level: "info", origin: "live" }]);
+    }
+  };
+
   useEffect(() => {
-    const onTrade = (t: AggTrade) => {
-      const asset = ASSET_OF[t.symbol];
-      if (!asset) return;
-      const now = Date.now();
-      const latency = Math.max(0, now - t.eventTime);
-      latencies.current.push(latency);
-      if (latencies.current.length > 200) latencies.current.shift();
-      tradeCount.current += 1;
-      const prev = tickBuf.current[asset]?.price ?? t.price;
-      tickBuf.current[asset] = { price: t.price, prev, ts: t.tradeTime, latency };
-      pushTrade((trades.current[asset] ??= { seq: 0, pts: [] }), t.tradeTime, t.price, t.qty);
-      // "what the machine is watching": distance to breakout triggers and stops, every 2.5 s per asset
-      if (now - (lastWatch.current[asset] || 0) > 2500) {
-        lastWatch.current[asset] = now;
-        const msg = watchMessage(asset, t.price, chartsRef.current[asset], positionsRef.current);
-        if (msg) pushActivity([{ id: `w${now}${asset}`, ts: now, stage: "watch.live", message: msg, asset,
-          duration_ms: latency, level: "info", origin: "live" }]);
-      }
-    };
-    const dispose = connectBinance(ASSETS.map((a) => SYMBOL[a]), onTrade, setFeed);
+    const dispose = connectBinance(ASSETS.map((a) => SYMBOL[a]), (t) => handleTrade.current(t), () => undefined);
     let raf = 0;
-    const flush = () => { setTicks({ ...tickBuf.current }); raf = requestAnimationFrame(flush); };
+    const flush = () => {                                   // repaint prices on the next frame after any trade
+      if (dirty.current) { dirty.current = false; setTicks({ ...tickBuf.current }); }
+      raf = requestAnimationFrame(flush);
+    };
     raf = requestAnimationFrame(flush);
     const iv = setInterval(() => {
       const l = [...latencies.current].sort((a, b) => a - b);
       setStats({ tps: tradeCount.current, latency: l.length ? l[Math.floor(l.length / 2)] : 0 });
       tradeCount.current = 0;
+      const quiet = Date.now() - lastTradeAt.current;          // "live" means trades are actually arriving
+      setFeed(lastTradeAt.current && quiet < 8000 ? "live" : lastTradeAt.current ? "down" : "connecting");
     }, 1000);
     return () => { dispose(); cancelAnimationFrame(raf); clearInterval(iv); };
-  }, [pushActivity]);
+  }, []);
 
   const livePositions = useMemo(() => positions.map((p) => {
     const t = ticks[p.asset];

@@ -119,7 +119,8 @@ export function LiveChart({ charts, ticks, trades }: { charts: Record<string, Ch
       const nb = foldTick(b as any, b.close, Date.now(), iv);
       if (nb) { s.update({ ...nb, time: nb.time as UTCTimestamp }); lastBar.current = { ...nb, time: nb.time as UTCTimestamp }; setRange((r) => (r ? { ...r, t1: nb.time } : r)); }
     }, 1000);
-    return () => { alive = false; dispose(); clearInterval(roll); };
+    const refresh = setInterval(() => load(false), 60_000);        // self-heal: re-sync with the server each minute
+    return () => { alive = false; dispose(); clearInterval(roll); clearInterval(refresh); };
   }, [asset, interval, tickMode]);
 
   // Ticks: every trade, as it happens (Binance stream, millisecond timestamps)

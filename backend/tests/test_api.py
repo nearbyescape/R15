@@ -3,6 +3,7 @@ import re
 import tempfile
 
 os.environ["KX_SCHEDULER"] = "0"
+os.environ["KX_RELAY"] = "0"
 os.environ["KX_DB"] = tempfile.mktemp(suffix=".db")
 os.environ["KX_WEB_DIR"] = "/nonexistent"
 
@@ -250,3 +251,17 @@ def test_app_crash_reports_reach_the_super_admin_only():
         msgs = [e["message"] for e in c.get("/api/admin/activity").json()]
         assert any("TypeError: boom" in m and "android" in m for m in msgs)
         assert not any("boom" in e["message"] for e in c.get("/api/activity?limit=2000").json())
+
+
+def test_relayed_trades_reach_only_subscribed_screens():
+    with TestClient(api.app) as c:
+        _login(c)
+        with c.websocket_connect("/ws?trades=1") as sub, c.websocket_connect("/ws") as plain:
+            assert sub.receive_json()["type"] == "hello" and plain.receive_json()["type"] == "hello"
+            api.relay.add({"e": "aggTrade", "s": "BTCUSDT", "p": "60000.5", "q": "0.01", "T": 1, "E": 2, "a": 77})
+            api.hub.loop.call_soon_threadsafe(lambda: api.hub.publish_trades(api.relay.flush()))
+            m = sub.receive_json()
+            assert m == {"type": "trades", "t": [["BTCUSDT", 60000.5, 0.01, 1, 2, 77]]}
+            plain.send_text("ping")
+            assert plain.receive_json()["type"] == "pong"            # no trades on the plain socket
+        assert c.get("/api/health").json()["relay"]["trades"] >= 1
