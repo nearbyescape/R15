@@ -54,6 +54,9 @@ class KorouxLiveModule : Module() {
     /** Plays "koroux_order" or "koroux_update" on the notification stream. */
     Function("playSound") { name: String -> Channels.play(context, if (name == "update") "koroux_update" else "koroux_order") }
 
+    /** The native crash recorded on a previous run, if any (returned once). */
+    Function("takeLastCrash") { CrashRecorder.take(context) }
+
     Function("isRunning") { LiveService.running }
     Function("isEnabled") { Prefs(context).enabled }
     Function("setAppVisible") { visible: Boolean -> LiveService.appVisible = visible }

@@ -2,6 +2,7 @@ import Constants from "expo-constants";
 import { Platform } from "react-native";
 import { API_URL } from "./config";
 import { getToken } from "./session";
+import * as Live from "../modules/koroux-live";
 
 /** Sends a crash report to the KorouX server (visible to the super admin). Never throws. */
 export function reportError(err: unknown, where: string) {
@@ -27,4 +28,13 @@ export function installGlobalHandler(onFatal: (e: Error) => void) {
     reportError(e, isFatal ? "global (fatal)" : "global");
     if (isFatal) onFatal(e); else prev?.(e, isFatal);
   });
+}
+
+/** A native crash on the previous run (recorded by the Android side): send it to the admin page once. */
+export function reportPreviousNativeCrash() {
+  const c = Live.takeLastCrash();
+  if (!c) return;
+  const [head, ...rest] = c.split("\n");
+  const e = new Error(head); e.name = "NativeCrash"; e.stack = rest.join("\n");
+  reportError(e, "native crash (previous launch)");
 }

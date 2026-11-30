@@ -7,7 +7,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { AuthRequired, get, send, setOnAuthLost } from "./src/api";
 import { LiveDot, T } from "./src/components/ui";
 import { CrashScreen, ErrorBoundary } from "./src/components/ErrorBoundary";
-import { installGlobalHandler } from "./src/crash";
+import { installGlobalHandler, reportPreviousNativeCrash } from "./src/crash";
 import { askBatteryExemption, batteryExempt, enableNotifications, notificationsOn, resumeLiveAlerts, setAppVisible,
   stopLiveAlerts } from "./src/notifications";
 import { ChartScreen } from "./src/screens/ChartScreen";
@@ -42,7 +42,10 @@ function Boot({ dark, status, onRetry }: { dark: boolean; status: string; onRetr
 }
 
 export default function App() {
-  const [fontsLoaded, fontError] = useFonts({ Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold });
+  // Android: Manrope is built into the APK (expo-font plugin), nothing to load. The web preview loads it.
+  const [fontsLoaded, fontError] = Platform.OS === "web"
+    ? useFonts({ Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold })   // eslint-disable-line react-hooks/rules-of-hooks
+    : [true, null];
   const [fontWait, setFontWait] = useState(true);
   const [me, setMe] = useState<Me | null | undefined>(undefined);       // undefined = checking
   const [bootError, setBootError] = useState("");
@@ -58,6 +61,7 @@ export default function App() {
   }, []);
   useEffect(() => {
     installGlobalHandler(setFatal);
+    reportPreviousNativeCrash();
     setOnAuthLost(() => { clearToken(); setMe(null); });
     check();
     const t = setTimeout(() => setFontWait(false), 4000);              // fonts slow? carry on with system fonts
@@ -68,7 +72,10 @@ export default function App() {
   const signOut = async () => { stopLiveAlerts(); await send("/api/auth/logout", "POST").catch(() => undefined); await clearToken(); setMe(null); };
   if (fatal) return <CrashScreen error={fatal} onRetry={() => { setFatal(null); check(); }} onSignOut={signOut} />;
   if (bootError) return <Boot dark={scheme === "dark"} status={`Can't reach KorouX: ${bootError}`} onRetry={check} />;
-  if ((Platform.OS === "web" && !fontsLoaded && !fontError && fontWait) || me === undefined)   // Android: fonts are built into the APK return <Boot dark={scheme === "dark"} status="Connecting to KorouX…" />;
+  // Android: fonts are built into the APK, so only the web preview waits for them.
+  if ((Platform.OS === "web" && !fontsLoaded && !fontError && fontWait) || me === undefined) {
+    return <Boot dark={scheme === "dark"} status="Connecting to KorouX…" />;
+  }
   return (
     <ErrorBoundary where="App" onSignOut={signOut}>
       <SafeAreaProvider>

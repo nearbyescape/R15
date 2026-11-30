@@ -1,5 +1,5 @@
 import { useWindowDimensions, View } from "react-native";
-import Animated, { FadeInDown, LinearTransition } from "react-native-reanimated";
+import Animated, { FadeInDown } from "react-native-reanimated";
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from "react-native-svg";
 import { NAME } from "../config";
 import { price, usd } from "../format";
@@ -53,7 +53,7 @@ export function TradeCard({ p, chart, tick, i }: { p: Position; chart?: ChartDat
     </View>
   );
   return (
-    <Animated.View entering={FadeInDown.delay(Math.min(i, 6) * 50).springify().damping(18)} layout={LinearTransition}
+    <Animated.View entering={FadeInDown.delay(Math.min(i, 6) * 50).springify().damping(18)}
       style={{ backgroundColor: t.card, borderRadius: 22, borderWidth: 1, borderColor: good ? t.gainSoft : t.lossSoft, overflow: "hidden" }}>
       <View style={{ height: 4, backgroundColor: good ? t.gain : t.loss, opacity: 0.7 }} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 14, paddingBottom: 6 }}>

@@ -1,5 +1,5 @@
 import { View } from "react-native";
-import Animated, { FadeInDown, FadeInRight, LinearTransition } from "react-native-reanimated";
+import Animated, { FadeInDown, FadeInRight } from "react-native-reanimated";
 import { NAME } from "../config";
 import { ago, clockMs, price, usd } from "../format";
 import type { LiveView } from "../signalLive";
@@ -13,7 +13,9 @@ export function ActivityRow({ a }: { a: Activity }) {
   const t = useTheme();
   const live = a.origin === "live";
   return (
-    <Animated.View entering={FadeInDown.springify().damping(18)} layout={LinearTransition} style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 16, backgroundColor: a.level === "error" ? t.lossSoft : "transparent" }}>
+    // A plain View: this list changes several times a second with live data, and layout animations on such
+    // churn crash Reanimated on Android (the 1.0.4 instant-close).
+    <View style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 16, backgroundColor: a.level === "error" ? t.lossSoft : "transparent" }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         <T size={11} w="semibold" color={t.muted}>{clockMs(a.ts)}</T>
         <Pill label={a.stage} bg={live ? t.soft : a.stage === "cycle.done" ? t.lime : t.soft} color={live ? t.info : a.stage === "cycle.done" ? "#121319" : t.body} style={{ paddingVertical: 2, paddingHorizontal: 8 }} />
@@ -22,7 +24,7 @@ export function ActivityRow({ a }: { a: Activity }) {
       </View>
       <T size={13} style={{ marginTop: 3, lineHeight: 18 }}>{a.message}</T>
       {STAGE_KEY[a.stage] && !live ? <T size={11} color={t.muted} style={{ marginTop: 2 }}>{STAGE_KEY[a.stage]}</T> : null}
-    </Animated.View>
+    </View>
   );
 }
 
@@ -35,7 +37,7 @@ export function SignalCard({ s, v, i, onPress }: { s: SignalEvent; v: LiveView; 
   const fg = s.type === "ORDER" ? "#121319" : s.type === "CLOSED" ? "#fff" : s.type === "FILLED" ? t.gain : t.ink;
   const tone = { gain: t.gain, loss: t.loss, muted: t.muted, ink: t.ink }[v.tone];
   return (
-    <Animated.View entering={FadeInRight.delay(Math.min(i, 6) * 40).springify().damping(17)} layout={LinearTransition}>
+    <Animated.View entering={FadeInRight.delay(Math.min(i, 6) * 40).springify().damping(17)}>
       <Press onPress={onPress} style={{ borderWidth: 1, borderColor: v.kind === "order" ? t.limeDeep : t.line, borderRadius: 20, padding: 14,
         backgroundColor: t.card, opacity: v.kind === "gone" ? 0.7 : 1 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -62,7 +64,7 @@ export function SignalCard({ s, v, i, onPress }: { s: SignalEvent; v: LiveView; 
 export function PositionCard({ p, i }: { p: Position; i: number }) {
   const t = useTheme();
   return (
-    <Animated.View entering={FadeInDown.delay(i * 40).springify().damping(18)} layout={LinearTransition}
+    <Animated.View entering={FadeInDown.delay(i * 40).springify().damping(18)}
       style={{ paddingVertical: 14, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: t.line }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <T w="black" size={15}>{NAME[p.asset]}</T>
