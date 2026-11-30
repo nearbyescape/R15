@@ -135,6 +135,30 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=f"{PRODUCT_NAME} API", lifespan=lifespan)
+
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+       "font-src 'self' data:; media-src 'self'; connect-src 'self' wss://fstream.binance.com; frame-ancestors 'none'; "
+       "base-uri 'self'; form-action 'self'")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Security headers set by the app itself, so they hold behind any reverse proxy."""
+    response = await call_next(request)
+    h = response.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "DENY")
+    h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+    h.setdefault("Content-Security-Policy", CSP)
+    if os.environ.get("KX_SECURE_COOKIE") == "1":
+        h.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    path = request.url.path
+    if path.startswith("/api/"):
+        h["Cache-Control"] = "no-store"
+    elif path.startswith("/_next/static/"):
+        h["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response
 app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("KX_ORIGINS", "http://localhost:3000").split(","),
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 

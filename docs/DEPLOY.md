@@ -1,112 +1,163 @@
-# Deploying KorouX on a Docker VPS
+# Deploying KorouX on the shared Docker VPS
 
-Target: **https://koroux.chaliyaboy.com**
+Target: **https://koroux.chaliyaboy.com**, on the same VPS as **nearbyescape**, **bharatedit** and **xahoo**.
+
+KorouX is built to be a quiet neighbour on that server:
+- **No ports 80/443.** It doesn't touch the ports your other sites use. The app listens only on
+  `127.0.0.1:8015`, which the internet can't reach directly.
+- **Your existing reverse proxy** adds one more site, `koroux.chaliyaboy.com`, pointing to that port, and
+  issues its HTTPS certificate like it does for the others.
+- **Separate everything:** its own Compose project (`koroux`), container (`koroux-app`), network and volume,
+  so there are no name clashes with the other apps.
+- **Resource limits:** 1.5 GB RAM and 1.5 CPU, so it can't starve the other sites.
+- **Self-contained security headers:** the app sets them itself (CSP, HSTS, frame-blocking, nosniff), so
+  they hold whichever proxy sits in front.
 
 ```
-Internet ──443/80──▶ caddy (HTTPS, auto certificates, security headers)
-                       │  internal Docker network only
-                       ▼
-                     app :8000 (API + live engine + web dashboard)  ── volume koroux-data (/data: database, market cache)
+Internet ──443──▶ your existing proxy ──┬─▶ nearbyescape
+                  (nginx / NPM /        ├─▶ bharatedit
+                   Traefik / Caddy)     ├─▶ xahoo
+                                        └─▶ 127.0.0.1:8015 ─▶ koroux-app (API + engine + dashboard)
+                                                                 └─ volume koroux_koroux-data (/data)
 ```
 
-## 1. Choose the VPS
-- **Region matters.** Binance's futures API blocks some countries, including the **United States**, and
-  returns HTTP 451 there. Pick a region it serves, such as **Mumbai (India)** or **Singapore**. If the API is
-  blocked, the engine falls back to Binance's public archive, which lags by about a day. That's not good
-  enough for trading.
-- **Size:** 2 vCPU, 4 GB RAM and 25 GB disk is comfortable. (1 vCPU / 2 GB works, but slows the first cycle.)
-- **OS:** Ubuntu 24.04 LTS or Debian 12.
+## 1. Check the VPS region
+Binance's futures API blocks some countries, including the **United States** (HTTP 451). If your VPS is
+there, the engine falls back to Binance's public archive, which lags by about a day and is not usable for
+trading. **Mumbai** or **Singapore** work.
 
-## 2. Point the domain at the VPS
-At the DNS provider for **chaliyaboy.com**, add:
-
-| Type | Name | Value |
-|---|---|---|
-| A | `koroux` | your VPS IPv4 address |
-| AAAA | `koroux` | your VPS IPv6 address (only if it has one) |
-
-Check it before continuing: `dig +short koroux.chaliyaboy.com` must print the VPS IP.
-
-## 3. Prepare the server (once)
+You can check from the VPS:
 ```bash
-# Docker Engine + Compose plugin (official convenience script)
-curl -fsSL https://get.docker.com | sh
-sudo usermod -aG docker $USER        # log out and back in afterwards
-
-# Firewall: SSH, HTTP (certificate challenge + redirect), HTTPS (TCP and UDP for HTTP/3)
-sudo ufw allow OpenSSH
-sudo ufw allow 80/tcp
-sudo ufw allow 443/tcp
-sudo ufw allow 443/udp
-sudo ufw enable
+curl -s -o /dev/null -w "%{http_code}\n" "https://fapi.binance.com/fapi/v1/ping"
 ```
+`200` means it's fine; `451` or `403` means the region is blocked.
 
-## 4. Get the code and configure
+## 2. DNS
+At the DNS provider for **chaliyaboy.com**, add an **A record**: `koroux` → the VPS's IPv4 address (and an
+AAAA record if the other sites use IPv6). Check it with `dig +short koroux.chaliyaboy.com`.
+
+## 3. Get the code and start KorouX
 ```bash
+cd /opt                                    # or wherever your other apps live
 git clone https://github.com/nearbyescape/R15.git koroux && cd koroux
-cp .env.example .env
-nano .env            # set ACME_EMAIL to your email; KX_DOMAIN is already koroux.chaliyaboy.com
+cp .env.example .env                       # KX_DOMAIN is set; change KX_PORT if 8015 is already used
+docker compose up -d --build
+docker compose ps                          # koroux-app should become "healthy"
+curl -s http://127.0.0.1:8015/api/health   # {"ok":true,...}
 ```
-Never commit `.env`; it's in `.gitignore`.
+To see whether 8015 is free first: `ss -ltn | grep 8015` (no output = free).
 
-## 5. Start
+## 4. Add the site to your existing reverse proxy
+Find out which proxy serves your other sites (read-only, changes nothing):
 ```bash
-docker compose up -d --build         # first build takes a few minutes
-docker compose ps                     # app should become "healthy", then caddy starts
-docker compose logs -f caddy          # watch the HTTPS certificate being issued
+bash deploy/detect-proxy.sh
 ```
-Caddy obtains the Let's Encrypt certificate automatically on first start and renews it before it expires.
+Then follow the matching option. Each one adds **only** the KorouX site; the other sites are untouched.
 
-## 6. Create the super admin
+### A. nginx on the host (with certbot)
+```bash
+sudo cp deploy/nginx/koroux.chaliyaboy.com.conf /etc/nginx/sites-available/
+sudo ln -s /etc/nginx/sites-available/koroux.chaliyaboy.com.conf /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d koroux.chaliyaboy.com          # HTTPS certificate + redirect
+```
+If your nginx has no `sites-available` folder, copy the file into `/etc/nginx/conf.d/` instead.
+
+### B. Nginx Proxy Manager (web UI, usually on port 81)
+**Hosts → Proxy Hosts → Add Proxy Host:**
+- **Domain:** `koroux.chaliyaboy.com`
+- **Scheme:** `http`
+- **Forward hostname/IP:** `koroux-app`
+- **Port:** `8000`
+- **Websockets Support:** on
+- **Block Common Exploits:** on
+
+**SSL tab:** request a new Let's Encrypt certificate, and turn on Force SSL and HTTP/2.
+
+Then connect NPM to KorouX's network once (find the container name with `docker ps`):
+```bash
+docker network connect koroux <your-npm-container>
+```
+If you prefer not to share networks, forward to the Docker host instead: `172.17.0.1`, port `8015`. In that
+case, also change the port line in `docker-compose.yml` from `127.0.0.1:` to `172.17.0.1:`.
+
+### C. Traefik
+```bash
+docker compose -f docker-compose.yml -f deploy/compose.traefik.yml up -d --build
+```
+If yours differ, set `TRAEFIK_NETWORK`, `TRAEFIK_ENTRYPOINT` and `TRAEFIK_CERTRESOLVER` in `.env`. You can
+read the right values with `docker inspect <traefik-container>`.
+
+### D. nginx-proxy + acme-companion
+```bash
+docker compose -f docker-compose.yml -f deploy/compose.nginx-proxy.yml up -d --build
+```
+Set `NGINX_PROXY_NETWORK` in `.env` if the proxy's network isn't named `nginx-proxy`.
+
+### E. Caddy
+Add the block from `deploy/caddy-site.txt` to your existing Caddyfile and reload Caddy.
+
+### F. Apache
+```bash
+sudo a2enmod proxy proxy_http proxy_wstunnel headers
+```
+Then create a virtual host for `koroux.chaliyaboy.com` containing:
+```apache
+ProxyPreserveHost On
+RewriteEngine On
+RewriteCond %{HTTP:Upgrade} =websocket [NC]
+RewriteRule ^/ws$ ws://127.0.0.1:8015/ws [P,L]
+ProxyPass / http://127.0.0.1:8015/
+ProxyPassReverse / http://127.0.0.1:8015/
+RequestHeader set X-Forwarded-Proto "https"
+```
+Finally, run `sudo certbot --apache -d koroux.chaliyaboy.com`.
+
+## 5. Create the super admin
 ```bash
 docker compose exec app python -m trader.live.admin create-superadmin <your-user-id>
 ```
-Then open **https://koroux.chaliyaboy.com**, tick *Are you ready for the trade?* and sign in. From the
-shield icon (admin page) you can create invite codes, add or disable users, and set the risk level.
+Open **https://koroux.chaliyaboy.com**, tick *Are you ready for the trade?* and sign in. The shield icon opens
+the admin page, where you create invite codes, add or disable users, and set the risk level.
 
-## 7. Mobile app
+## 6. Mobile app
 The app already points at `https://koroux.chaliyaboy.com`.
 ```bash
-cd mobile && npm ci
-npx eas init            # writes your Expo project ID into app.json (needed for push notifications)
-npx eas build -p android   # or -p ios (needs an Apple developer account)
+cd mobile && npm ci && npx eas init && npx eas build -p android     # or -p ios
 ```
-Install the build, sign in, and tap **Enable notifications** to receive signals with the KorouX sound.
 
-## Day-to-day operations
+## Day-to-day
+Run these from the `koroux` folder; they only affect KorouX.
+
 | Task | Command |
 |---|---|
-| Status / health | `docker compose ps` |
-| Live logs | `docker compose logs -f app` |
-| Update to the latest code | `git pull && docker compose up -d --build` |
-| Invite from the shell | `docker compose exec app python -m trader.live.admin invite --note "Name"` |
-| List users | `docker compose exec app python -m trader.live.admin users` |
-| Reset a password | `docker compose exec app python -m trader.live.admin reset-password <user-id>` |
+| Status | `docker compose ps` |
+| Logs | `docker compose logs -f app` |
+| Update | `git pull && docker compose up -d --build` |
 | Restart | `docker compose restart app` |
+| Invite from the shell | `docker compose exec app python -m trader.live.admin invite --note "Name"` |
+| Users / reset password | `docker compose exec app python -m trader.live.admin users` · `... reset-password <id>` |
 
-### Backups
-The database (users, sessions, signals, settings) lives in the `koroux-data` volume. A safe, online backup:
+**Backups:** a safe online copy of the database (users, sessions, signals, settings):
 ```bash
+mkdir -p backups
 docker compose exec app python -m trader.live.admin backup /data/koroux-$(date +%F).db
 docker compose cp app:/data/koroux-$(date +%F).db ./backups/
 ```
-Run it daily from cron, and copy the file off the server. To restore, stop the app, copy the file back to
-`/data/live.db`, and start it again.
 
-## Security checklist
-- Use a strong super-admin password, and keep the user list to people you trust.
-- The app port (8000) is never published. Only Caddy is reachable from the internet.
-- Cookies are `Secure`, `HttpOnly` and `SameSite=Lax`. HSTS, a strict Content-Security-Policy, `nosniff`
-  and frame-blocking headers are set by Caddy.
-- Login failures lock a user ID or IP address for 15 minutes after 5 attempts. Client IPs come from Caddy
-  through uvicorn's proxy-header handling and can't be spoofed by visitors.
-- On the server: disable SSH password login (use keys) and keep it updated (`unattended-upgrades`).
+## Empty server instead?
+On a VPS where nothing uses ports 80/443, KorouX can bring its own Caddy with automatic HTTPS:
+```bash
+docker compose --profile standalone up -d --build     # needs ACME_EMAIL in .env
+```
+**Don't use this on the shared VPS**: it would try to take ports 80/443 from your other sites.
 
 ## Troubleshooting
-| Symptom | Cause / fix |
+| Symptom | Fix |
 |---|---|
-| Browser shows a certificate error, or the Caddy log says "challenge failed" | DNS isn't pointing at the VPS yet, or port 80/443 is blocked by the firewall or the provider's security group |
-| Activity log: `live API unavailable … using public archive` | The VPS region is blocked by Binance (HTTP 451). Move to an allowed region (step 1) |
-| Charts say the engine is warming up | The first cycle is still running (more data to fetch on a fresh volume). Wait a minute |
-| `docker compose up` fails pulling images with 429 | Docker Hub anonymous rate limit. Wait, or run `docker login` |
-| Locked out of every admin account | `docker compose exec app python -m trader.live.admin reset-password <id>` |
+| `502 Bad Gateway` from your proxy | Is `koroux-app` healthy (`docker compose ps`)? Does the proxy forward to the right place: `127.0.0.1:8015` for host proxies, `koroux-app:8000` for containers on the `koroux` network? |
+| Page loads but shows "ENGINE OFF" | WebSocket upgrade not passed through: turn on *Websockets Support* (NPM), or use the provided nginx/Apache config |
+| `bind: address already in use` for 8015 | Set another `KX_PORT` in `.env`, update your proxy, then `docker compose up -d` |
+| Activity log: `live API unavailable … using public archive` | The VPS region is blocked by Binance (section 1) |
+| Charts say the engine is warming up | The first cycle is still running on a fresh volume. Wait a minute |
+| Locked out | `docker compose exec app python -m trader.live.admin reset-password <id>` |

@@ -104,3 +104,12 @@ def test_backup_command(tmp_path):
     out = tmp_path / "b.db"
     admin.main(["backup", str(out)])
     assert sqlite3.connect(out).execute("SELECT count(*) FROM users").fetchone()[0] >= 1
+
+
+def test_security_headers_on_every_response():
+    with TestClient(api.app) as c:
+        for path in ("/api/health", "/api/overview"):
+            h = c.get(path).headers
+            assert h["x-frame-options"] == "DENY" and h["x-content-type-options"] == "nosniff"
+            assert "frame-ancestors 'none'" in h["content-security-policy"]
+            assert h["cache-control"] == "no-store"

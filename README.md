@@ -28,9 +28,10 @@ volatility target, with caps on total risk and leverage. Entries are limit order
 stop is hit. See `docs/PLAN.md` and `reports/` for the evidence, including what was tried and rejected.
 
 ## Production
-KorouX runs on a Docker VPS at **https://koroux.chaliyaboy.com**: `docker compose up -d --build` starts the
-app and a Caddy reverse proxy with automatic HTTPS. The full step-by-step guide (DNS, VPS region, firewall,
-super admin, backups, updates) is in **[docs/DEPLOY.md](docs/DEPLOY.md)**.
+KorouX runs at **https://koroux.chaliyaboy.com** on a Docker VPS shared with other sites.
+`docker compose up -d --build` starts the app on `127.0.0.1:8015` only, without taking ports 80/443. Your
+existing reverse proxy adds the domain; configs for nginx, Nginx Proxy Manager, Traefik, nginx-proxy, Caddy
+and Apache are in `deploy/`. The step-by-step guide is in **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 
 ## Run it locally
 

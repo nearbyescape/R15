@@ -1,0 +1,13 @@
+# Caddy already runs on the VPS: add this block to your existing Caddyfile, then reload Caddy.
+#
+# Caddy on the host:
+koroux.chaliyaboy.com {
+	reverse_proxy 127.0.0.1:8015
+}
+#
+# Caddy in a container: put it on the koroux network once
+#     docker network connect koroux <your-caddy-container>
+# and use instead:
+#     koroux.chaliyaboy.com {
+#         reverse_proxy koroux-app:8000
+#     }
