@@ -5,7 +5,8 @@ import { send } from "../api";
 import { Card, Press, T } from "../components/ui";
 import { STEPS } from "../learn";
 import { API_URL } from "../config";
-import { openAlertSettings, playSound } from "../notifications";
+import { alertStatus, openAlertSettings, playSound } from "../notifications";
+import type { LiveStatus } from "../../modules/koroux-live";
 import { font, useTheme } from "../theme";
 import type { Me } from "../types";
 
@@ -18,6 +19,14 @@ export function Settings({ me, notificationsOn, onEnable, onSignOut, equity, ris
   const [saved, setSaved] = useState(false);
   useEffect(() => { if (equity) setCap(String(equity)); }, [equity]);
   const [resetMsg, setResetMsg] = useState("");
+  const [link, setLink] = useState<LiveStatus | null>(null);
+  useEffect(() => { const read = () => setLink(alertStatus()); read(); const i = setInterval(read, 10_000); return () => clearInterval(i); }, []);
+  const ago = (ms: number) => {
+    if (!ms) return "never";
+    const s = Math.max(0, (Date.now() - ms) / 1000);
+    return s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
+  };
+  const healthy = !!link && link.running && Date.now() - link.lastMessage < 20 * 60_000;
   const freshStart = () => Alert.alert("Fresh start?",
     `This removes all ${book?.positions ?? 0} open trades and ${book?.orders ?? 0} pending orders, clears the signal feed and restarts the paper account from the latest 4h bar. Your exchange positions are not touched.`,
     [{ text: "Cancel", style: "cancel" }, { text: "Fresh start", style: "destructive", onPress: async () => {
@@ -42,6 +51,16 @@ export function Settings({ me, notificationsOn, onEnable, onSignOut, equity, ris
         <T size={13} color={t.body} style={{ marginTop: 4 }}>{notificationsOn
           ? "On. KorouX keeps a private connection to your server (no Google services) and alerts you the moment a signal fires."
           : "Off. KorouX only asks for permission when you tap the button below."}</T>
+        {link && (link.enabled || link.paused) && (
+          <View style={{ marginTop: 10, borderRadius: 16, padding: 12, backgroundColor: link.paused ? t.lossSoft : healthy ? t.gainSoft : t.soft }}>
+            <T w="black" size={13} color={link.paused ? t.loss : healthy ? t.gain : t.ink}>
+              {link.paused ? "Alerts paused: your session ended" : healthy ? "● Alert link connected" : "○ Alert link not connected right now"}</T>
+            <T size={12} color={t.body} style={{ marginTop: 2 }}>
+              {link.paused ? "They resume by themselves now that you're signed in." :
+                `Last contact with your server ${ago(link.lastMessage)} · last alert ${ago(link.lastAlert)}`}</T>
+            {!link.paused && !healthy && <T size={11} color={t.muted} style={{ marginTop: 4 }}>If this stays for more than 15 minutes, allow KorouX to run unrestricted (battery) and check your phone's autostart setting.</T>}
+          </View>
+        )}
         {notificationsOn && !batteryOk && (
           <Press onPress={onBattery} style={{ marginTop: 10, backgroundColor: t.lossSoft, borderRadius: 16, padding: 12 }}>
             <T w="black" size={13} color={t.loss}>Battery optimisation can delay alerts</T>

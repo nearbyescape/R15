@@ -82,6 +82,7 @@ class Hub:
         self.clients: dict[WebSocket, str] = {}
         self.signals_only: set[WebSocket] = set()      # phones' background connections: signals + pings only
         self.trade_subs: set[WebSocket] = set()        # screens that want the relayed Binance trades (?trades=1)
+        self.phone_seen: dict[str, int] = {}            # user -> last contact from their phone's alert service (ms)
         self.loop: asyncio.AbstractEventLoop | None = None
 
     def publish(self, msg: dict, per_user=None, only_user: str | None = None) -> None:
@@ -111,6 +112,10 @@ class Hub:
     def live_count(self) -> int:
         return len(self.clients)
 
+    def phones(self, user: str | None = None) -> int:
+        """Phone alert services connected now (optionally for one user)."""
+        return sum(1 for ws in self.signals_only if user is None or self.clients.get(ws) == user)
+
 
 hub = Hub()
 log.listeners.append(lambda ev: hub.publish({"type": "activity", "event": ev}))
@@ -122,7 +127,11 @@ def run_cycle() -> list[dict]:
     for e in events:
         hub.publish({"type": "signal", "event": e}, per_user=lambda u, m: {**m, "event": scaled(m["event"], user_scale(u))})
     if events:
-        log.emit("notify", f"{len(events)} signal(s) delivered live to {hub.live_count()} connected app/web session(s)")
+        phones = hub.phones()
+        log.emit("notify", f"{len(events)} signal(s) delivered live to {phones} phone alert link(s) and "
+                 f"{hub.live_count() - phones} open screen(s)" + ("" if phones else
+                 " · no phone connected: phones fetch it when they reconnect (within 15 min)"),
+                 level="info" if phones else "warn")
     hub.publish({"type": "cycle", "overview": engine.overview})
     return events
 
@@ -549,7 +558,9 @@ def admin_activity(limit: int = 200, admin: dict = Depends(super_admin)):
 
 @app.get("/api/admin/users")
 def list_users(admin: dict = Depends(super_admin)):
-    return auth.users()
+    """Users, with their phone alert link: connected now, and the last time it was in touch (ms)."""
+    return [{**u, "phone_connected": hub.phones(u["username"]) > 0, "phone_seen": hub.phone_seen.get(u["username"])}
+            for u in auth.users()]
 
 
 class NewUser(BaseModel):
@@ -587,6 +598,7 @@ async def ws(websocket: WebSocket):
     hub.clients[websocket] = user["username"]
     if websocket.query_params.get("mode") == "signals":
         hub.signals_only.add(websocket)
+        hub.phone_seen[user["username"]] = now_ms()
     elif websocket.query_params.get("trades") == "1":
         hub.trade_subs.add(websocket)
     try:
@@ -598,10 +610,14 @@ async def ws(websocket: WebSocket):
                                        "user": user["username"]})
         while True:
             if await websocket.receive_text() == "ping":
+                if websocket in hub.signals_only:
+                    hub.phone_seen[user["username"]] = now_ms()
                 await websocket.send_json({"type": "pong", "ts": now_ms()})
     except WebSocketDisconnect:
         pass
     finally:
+        if websocket in hub.signals_only:
+            hub.phone_seen[user["username"]] = now_ms()
         hub.clients.pop(websocket, None)
         hub.signals_only.discard(websocket)
         hub.trade_subs.discard(websocket)

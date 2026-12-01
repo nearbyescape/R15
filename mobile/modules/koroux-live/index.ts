@@ -18,7 +18,12 @@ interface Native {
   openNotificationSettings(): void;
   playSound(name: string): boolean;
   takeLastCrash(): string | null;
+  isPaused(): boolean;
+  status(): LiveStatus;
 }
+
+export interface LiveStatus { enabled: boolean; paused: boolean; running: boolean; lastConnected: number;
+  lastMessage: number; lastAlert: number; lastId: number }
 
 let N: Native | null = null;
 try { N = requireOptionalNativeModule<Native>("KorouxLive"); } catch { N = null; }
@@ -40,3 +45,5 @@ export const notificationsAllowed = () => safe(() => N?.notificationsAllowed(), 
 export const openNotificationSettings = () => { safe(() => N?.openNotificationSettings(), undefined); };
 export const playSound = (name: "order" | "update") => safe(() => N?.playSound(name), false);
 export const takeLastCrash = () => safe(() => N?.takeLastCrash() ?? null, null as string | null);
+export const isPaused = () => safe(() => N?.isPaused(), false);
+export const status = (): LiveStatus | null => safe(() => N?.status() ?? null, null as LiveStatus | null);

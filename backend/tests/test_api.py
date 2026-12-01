@@ -280,3 +280,17 @@ def test_model_sizing_setting_and_lab_are_super_admin_only():
         if api.engine.sizer.available:
             api.run_cycle = lambda: []                                # no market data in tests
             assert c.put("/api/settings", json={"sizing": "shadow"}).json()["sizing"] == "shadow"
+
+
+def test_admin_sees_each_users_phone_alert_link():
+    with TestClient(api.app) as c:
+        _login(c)
+        assert c.get("/api/admin/users").json()[0]["phone_connected"] is False
+        with c.websocket_connect("/ws?mode=signals") as phone:
+            phone.receive_json()
+            phone.send_text("ping")
+            assert phone.receive_json()["type"] == "pong"
+            boss = next(u for u in c.get("/api/admin/users").json() if u["username"] == "boss")
+            assert boss["phone_connected"] is True and boss["phone_seen"] > 0
+        boss = next(u for u in c.get("/api/admin/users").json() if u["username"] == "boss")
+        assert boss["phone_connected"] is False and boss["phone_seen"] > 0

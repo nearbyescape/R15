@@ -46,11 +46,15 @@ export async function enableNotifications(): Promise<{ ok: boolean; reason?: str
 }
 
 /** On launch: if alerts were on, make sure the service runs with the current session (never prompts). */
+/** On launch and whenever the app comes to the front: if alerts were on, or paused because the session ended
+ *  (signed in again since), make sure the service runs with the current session. Never prompts. */
 export async function resumeLiveAlerts() {
   const token = getToken();
-  if (!Live.available || !token || !Live.isEnabled()) return;
+  if (!Live.available || !token || !(Live.isEnabled() || Live.isPaused())) return;
   if (Live.notificationsAllowed()) Live.start(API_URL, token);
 }
+
+export const alertStatus = () => Live.status();
 
 export const stopLiveAlerts = () => Live.stop();
 export const setAppVisible = (v: boolean) => Live.setAppVisible(v);

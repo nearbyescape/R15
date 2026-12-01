@@ -25,12 +25,15 @@ class KorouxLiveModule : Module() {
         prefs.token = token
       }
       prefs.enabled = true
+      prefs.paused = false
       LiveService.start(context)
+      KeepAlive.schedule(context)
       true
     }
 
     Function("stop") {
-      Prefs(context).apply { enabled = false; token = null }
+      Prefs(context).apply { enabled = false; paused = false; token = null }
+      KeepAlive.cancel(context)
       LiveService.stop(context)
     }
 
@@ -59,7 +62,16 @@ class KorouxLiveModule : Module() {
 
     Function("isRunning") { LiveService.running }
     Function("isEnabled") { Prefs(context).enabled }
-    Function("setAppVisible") { visible: Boolean -> LiveService.appVisible = visible }
+    Function("setAppVisible") { visible: Boolean -> LiveService.setAppVisible(visible) }
+    Function("isPaused") { Prefs(context).paused }
+
+    /** Health of the alert link, for the app's status line. Times are epoch milliseconds (0 = never). */
+    Function("status") {
+      val p = Prefs(context)
+      mapOf("enabled" to p.enabled, "paused" to p.paused, "running" to LiveService.running,
+            "lastConnected" to p.lastConnected, "lastMessage" to p.lastMessage, "lastAlert" to p.lastAlert,
+            "lastId" to p.lastId)
+    }
 
     Function("isIgnoringBatteryOptimizations") {
       val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager

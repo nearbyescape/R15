@@ -8,7 +8,13 @@ import { Logo } from "@/components/Logo";
 import { get, send } from "@/lib/api";
 import type { Me } from "@/lib/types";
 
-interface U { username: string; role: string; created: number; invited_by: string | null; active: number; equity: number }
+interface U { username: string; role: string; created: number; invited_by: string | null; active: number; equity: number;
+  phone_connected?: boolean; phone_seen?: number | null }
+const seen = (ms?: number | null) => {
+  if (!ms) return "never connected";
+  const s = (Date.now() - ms) / 1000;
+  return s < 90 ? "seen just now" : s < 5400 ? `seen ${Math.round(s / 60)} min ago` : s < 172800 ? `seen ${Math.round(s / 3600)} h ago` : `seen ${Math.round(s / 86400)} days ago`;
+};
 interface Inv { id: string; created_by: string; created: number; expires: number; used_by: string | null; note: string }
 const LEVELS = [["standard", "Standard", "1% risk per trade"], ["growth", "Growth", "1.5% risk"], ["aggressive", "Aggressive", "2% risk"]];
 
@@ -106,11 +112,13 @@ export default function Admin() {
         </div>
         {msg && <p className="mt-2 text-sm font-semibold text-body">{msg}</p>}
         <table className="mt-5 w-full text-sm">
-          <thead><tr className="text-left text-[11px] font-bold uppercase tracking-wider text-muted"><th className="py-2">User</th><th>Role</th><th>Invited by</th><th>Capital</th><th /></tr></thead>
+          <thead><tr className="text-left text-[11px] font-bold uppercase tracking-wider text-muted"><th className="py-2">User</th><th>Role</th><th>Invited by</th><th>Capital</th><th>Phone alerts</th><th /></tr></thead>
           <tbody>{users.map((u) => (
             <tr key={u.username} className="border-t border-line">
               <td className="py-2.5 font-extrabold">{u.username}</td><td>{u.role === "super_admin" ? "Super admin" : "Invited user"}</td><td>{u.invited_by ?? "—"}</td>
               <td className="num">{u.equity.toLocaleString()} USDT</td>
+              <td>{u.phone_connected ? <span className="font-bold text-gain">● connected</span>
+                : <span className="text-muted" title="The phone's alert link reconnects within 15 minutes of waking">○ {seen(u.phone_seen)}</span>}</td>
               <td className="text-right">{u.role !== "super_admin" && (
                 <button onClick={() => toggle(u)} className={`pill px-3 py-1.5 text-xs font-bold ${u.active ? "bg-loss-soft text-loss" : "bg-gain-soft text-gain"}`}>{u.active ? "Disable" : "Enable"}</button>)}</td>
             </tr>

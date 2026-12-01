@@ -3,7 +3,7 @@
     "name": "KorouX",
     "slug": "koroux",
     "scheme": "koroux",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -40,7 +40,7 @@
         "android.permission.USE_FINGERPRINT",
         "android.permission.USE_BIOMETRIC"
       ],
-      "versionCode": 6
+      "versionCode": 7
     },
     "web": {
       "favicon": "./assets/favicon.png"

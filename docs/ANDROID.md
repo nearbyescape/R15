@@ -104,10 +104,20 @@ proxy:
 - The provided nginx config already does this (`/ws` with a 1-hour read timeout; the app pings every 30 s).
 - In Nginx Proxy Manager, make sure **Websockets Support** is on.
 
+## Checking that alerts are working
+- **On the phone:** the *You* tab shows the alert link: **● connected** with the last contact with your server and
+  the last alert. The service pings your server and fetches missed signals every 15 minutes, also while the phone
+  sleeps, so "last contact" should never be more than about 15 minutes old.
+- **On the web admin page:** the *Users* table shows each user's **phone alerts** column (connected now, or when
+  last seen), and every signal's log line says how many phone links received it live.
+- **After signing in again** (password change, sign-out, reinstall) alerts resume by themselves; no need to
+  re-enable them.
+
 ## Troubleshooting
 | Symptom | Fix |
 |---|---|
 | No permanent "KorouX live alerts" notification after enabling | Open KorouX once, go to You → Enable notifications again; check Android Settings → Apps → KorouX → Notifications is on |
+| *You* tab says "Alert link not connected" for more than 15 minutes | Battery optimisation or the phone brand's battery manager (table above); then reopen the app once |
 | Alerts arrive late or only when you open the app | Battery optimisation or the phone brand's battery manager (table above) |
 | "KorouX: please sign in again" notification | The session ended (signed out elsewhere, password reset). Open the app and sign in; alerts resume |
 | Alerts arrive without sound | Update to 1.0.2 or later (it recreates the alert channels with the KorouX sounds). Then **You → Sound & alert settings**: check that *New orders* and *Trade updates* have sound on, raise the **notification** volume, and turn off Silent / Do Not Disturb (or allow KorouX as an exception) |

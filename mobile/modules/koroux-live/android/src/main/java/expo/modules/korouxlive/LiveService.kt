@@ -14,6 +14,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -35,14 +37,24 @@ import java.util.concurrent.TimeUnit
  * - Reconnects with exponential back-off (2 s .. 60 s) and immediately when a network becomes available.
  * - After every (re)connect it fetches missed signals (/api/signals?after_id=last), so nothing is lost while
  *   the phone was offline or in deep sleep. Signal ids de-duplicate live vs. catch-up deliveries.
- * - Silent while the app is open (the app plays the sound and shows its own toast).
- * - A rejected session (WebSocket close 4401 / HTTP 401) stops the service and asks the user to sign in again.
+ * - Silent while the app is open (the app plays the sound and shows its own toast). "Open" expires 90 s after
+ *   the app's last heartbeat, so a crashed or killed screen can never mute alerts for good.
+ * - Every 15 minutes, also in deep sleep, a keep-alive pings the server, reconnects a silently dead link and
+ *   fetches missed signals (KeepAlive.kt).
+ * - If the server's signal numbering went backwards (its database was recreated), the phone resets its marker
+ *   instead of treating every new signal as already shown.
+ * - A rejected session (WebSocket close 4401 / HTTP 401) pauses alerts and asks the user to sign in again; they
+ *   resume by themselves after the next sign-in.
  */
 class LiveService : Service() {
 
   companion object {
     @Volatile var running = false
-    @Volatile var appVisible = false
+    @Volatile var instance: LiveService? = null
+    /** elapsedRealtime until which the app counts as open (heartbeat from the app every 30 s). */
+    @Volatile var appVisibleUntil = 0L
+    fun setAppVisible(visible: Boolean) { appVisibleUntil = if (visible) SystemClock.elapsedRealtime() + 90_000 else 0L }
+    private fun appVisible() = SystemClock.elapsedRealtime() < appVisibleUntil
 
     const val CH_SERVICE = Channels.SERVICE
     const val CH_ORDERS = Channels.ORDERS
@@ -61,6 +73,7 @@ class LiveService : Service() {
     .connectTimeout(15, TimeUnit.SECONDS)
     .build()
   private var ws: WebSocket? = null
+  private var pingSentAt = 0L
   private var backoffMs = 2_000L
   private var stopped = false
   private var netCallback: ConnectivityManager.NetworkCallback? = null
@@ -75,6 +88,8 @@ class LiveService : Service() {
     val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
     ServiceCompat.startForeground(this, FG_ID, statusNotification("Connecting to KorouX…"), type)
     running = true
+    instance = this
+    KeepAlive.schedule(this)
     val cm = getSystemService(ConnectivityManager::class.java)
     netCallback = object : ConnectivityManager.NetworkCallback() {
       override fun onAvailable(network: Network) { main.post { backoffMs = 2_000L; connect() } }
@@ -93,6 +108,7 @@ class LiveService : Service() {
   override fun onDestroy() {
     stopped = true
     running = false
+    if (instance === this) instance = null
     ws?.close(1000, "stopped")
     ws = null
     netCallback?.let { runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it) } }
@@ -111,15 +127,22 @@ class LiveService : Service() {
       override fun onOpen(webSocket: WebSocket, response: Response) {
         main.post {
           backoffMs = 2_000L
+          prefs.lastConnected = System.currentTimeMillis()
+          prefs.lastMessage = prefs.lastConnected
           updateStatus("Watching BTC · ETH · Gold · Silver")
         }
-        catchUp()
       }
 
       override fun onMessage(webSocket: WebSocket, text: String) {
+        prefs.lastMessage = System.currentTimeMillis()
         val msg = runCatching { JSONObject(text) }.getOrNull() ?: return
         when (msg.optString("type")) {
-          "hello" -> if (prefs.lastId == 0L) prefs.lastId = msg.optLong("last_id", 0L)   // first run: don't replay history
+          "hello" -> {
+            val serverLast = msg.optLong("last_id", 0L)
+            // first run: start from now. Numbering went backwards: the server's database is new; follow it.
+            if (prefs.lastId == 0L || serverLast < prefs.lastId) prefs.lastId = serverLast
+            catchUp()
+          }
           "signal" -> msg.optJSONObject("event")?.let { ev -> main.post { handle(ev) } }
         }
       }
@@ -127,11 +150,11 @@ class LiveService : Service() {
       override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null) }
 
       override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-        main.post { ws = null; if (code == 4401) sessionExpired() else reconnectLater() }
+        main.post { if (ws === webSocket) { ws = null; if (code == 4401) sessionExpired() else reconnectLater() } }
       }
 
       override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-        main.post { ws = null; if (response?.code == 401) sessionExpired() else reconnectLater() }
+        main.post { if (ws === webSocket) { ws = null; if (response?.code == 401) sessionExpired() else reconnectLater() } }
       }
     })
   }
@@ -141,6 +164,29 @@ class LiveService : Service() {
     updateStatus("Reconnecting…")
     main.postDelayed({ connect() }, backoffMs)
     backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
+  }
+
+  /** Called by the 15-minute alarm (also in deep sleep): verify the link with a ping, reconnect it if it died
+   *  silently, and fetch anything missed. A short wake lock keeps the CPU up while this completes. */
+  fun keepAlive() {
+    val wl = getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "koroux:keepalive")
+    runCatching { wl?.acquire(20_000) }
+    main.post {
+      val sock = ws
+      if (sock == null) {
+        backoffMs = 2_000L
+        connect()
+      } else {
+        pingSentAt = System.currentTimeMillis()
+        sock.send("ping")                                                  // the server answers {"type":"pong"}
+        main.postDelayed({
+          if (ws === sock && prefs.lastMessage < pingSentAt) {               // no answer: the link is dead
+            sock.cancel(); ws = null; backoffMs = 2_000L; connect()
+          }
+        }, 10_000)
+        catchUp()
+      }
+    }
   }
 
   /** Fetch signals newer than the last one shown (after a disconnect, reboot or deep sleep). */
@@ -176,7 +222,7 @@ class LiveService : Service() {
       if (id <= prefs.lastId) return                                          // already shown
       prefs.lastId = id
     }
-    if (appVisible) return                                                    // the open app alerts in-app
+    if (appVisible()) return                                                  // the open app alerts in-app
     val type = ev.optString("type")
     val channel = if (type == "STOP_MOVE" || type == "CLOSED") CH_UPDATES else CH_ORDERS
     var body = ev.optString("body")
@@ -197,10 +243,12 @@ class LiveService : Service() {
     if (Build.VERSION.SDK_INT < 26) n.setSound(Channels.soundUri(this, if (channel == CH_ORDERS) "koroux_order" else "koroux_update"))
     val tag = ev.optString("label", "kx") + ":" + type
     getSystemService(NotificationManager::class.java)?.notify(tag, id.toInt(), n.build())
+    prefs.lastAlert = System.currentTimeMillis()
   }
 
   private fun sessionExpired() {
     prefs.enabled = false
+    prefs.paused = true                                   // resumes by itself after the next sign-in
     val n = NotificationCompat.Builder(this, CH_UPDATES)
       .setSmallIcon(Channels.smallIcon(this))
       .setContentTitle("KorouX: please sign in again")

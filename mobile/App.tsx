@@ -101,13 +101,18 @@ function Main({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
     resumeLiveAlerts().then(() => notificationsOn()).then(setNotif).catch(() => undefined);
     setBattery(batteryExempt());
     // The live service stays quiet while the app is open (the app plays the sound itself).
+    // The flag expires after 90 s on the native side, so this heartbeat keeps it fresh while the app is open.
     setAppVisible(AppState.currentState === "active");
-    const app = AppState.addEventListener("change", (st) => { setAppVisible(st === "active"); if (st === "active") setBattery(batteryExempt()); });
+    const beat = setInterval(() => setAppVisible(AppState.currentState === "active"), 30_000);
+    const app = AppState.addEventListener("change", (st) => {
+      setAppVisible(st === "active");
+      if (st === "active") { setBattery(batteryExempt()); resumeLiveAlerts().then(() => notificationsOn()).then(setNotif).catch(() => undefined); }
+    });
     // Tapping a KorouX notification opens koroux://signals.
     const open = (url?: string | null) => { if (url && url.includes("signals")) setTab("signals"); };
     Linking.getInitialURL().then(open).catch(() => undefined);
     const link = Linking.addEventListener("url", (e) => open(e.url));
-    return () => { app.remove(); link.remove(); };
+    return () => { clearInterval(beat); app.remove(); link.remove(); };
   }, []);
   // Android back button: return to Home first, then let the system handle it.
   useEffect(() => {
