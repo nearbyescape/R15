@@ -13,7 +13,9 @@ LOOKBACKS = (20, 35, 55, 75, 100)
 TIMEFRAME = "4h"
 BAR_HOURS = 4
 RISK_LEVELS = {"standard": 0.01, "growth": 0.015, "aggressive": 0.02}
-PAPER_START = "2025-06-01"                        # paper-account history (gives the vol target its warm-up)
+PAPER_START = "2025-06-01"
+STOP_STEP_R = 0.25       # stops move in >= 0.25R steps (manual trading); tested: same results, ~10 stop alerts a week
+# Expected ranges for the live account (from the tested system, Jan 2024 - Nov 2026, Standard risk); see promise.py                        # paper-account history (gives the vol target its warm-up)
 
 
 def final_spec(risk_level: str = "standard", asset_size: dict | None = None) -> Spec:

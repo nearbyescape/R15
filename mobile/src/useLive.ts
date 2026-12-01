@@ -5,6 +5,9 @@ import { AggTrade, connectBinance } from "./binance";
 import { ASSETS, NAME, SYMBOL } from "./config";
 import { price } from "./format";
 import { playSound, soundFor } from "./notifications";
+
+/** Only signals you act on make a sound or banner: new orders, stop moves and test alerts. */
+const ACTIONABLE = new Set(["ORDER", "STOP_MOVE", "TEST"]);
 import { pushTrade, TradeBuffer } from "./liveCandles";
 import type { Activity, ChartData, Order, Overview, Performance, Position, SignalEvent, Tick } from "./types";
 
@@ -53,8 +56,10 @@ export function useLive(onSignal?: (e: SignalEvent) => void) {
       else if (m.type === "signal") {
         const ev = m.event as SignalEvent;
         setSignals((s) => [ev, ...s].slice(0, 60));
-        playSound(soundFor(ev.type)); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-        onSignalRef.current?.(ev);
+        if (ACTIONABLE.has(ev.type)) {                     // fills and closes: feed only, no sound or banner
+          playSound(soundFor(ev.type)); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+          onSignalRef.current?.(ev);
+        }
       } else if (m.type === "trades") {                    // relayed by the server: [sym, px, qty, T, E, id]
         for (const x of m.t as [string, number, number, number, number, number][])
           handleTrade.current({ symbol: x[0], price: x[1], qty: x[2], tradeTime: x[3], eventTime: x[4], agg: x[5] });

@@ -23,4 +23,4 @@ testpaths = ["tests"]
 include = ["trader*"]
 
 [tool.setuptools.package-data]
-"trader.live" = ["models/*.joblib"]
+"trader.live" = ["models/*.joblib", "models/*.json"]

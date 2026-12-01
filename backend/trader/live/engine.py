@@ -23,8 +23,9 @@ from trader.config import INSTRUMENTS
 from trader.live.activity import ActivityLog, now_ms
 from trader.live.provider import MarketData, finite
 from trader.live.sizing import Sizer, label as size_label
+from trader.live.promise import live_vs_expected
 from trader.live.store import Store
-from trader.live.system import BAR_HOURS, DISPLAY, LOOKBACKS, PAPER_START, SYMBOLS, final_spec
+from trader.live.system import BAR_HOURS, DISPLAY, LOOKBACKS, PAPER_START, STOP_STEP_R, SYMBOLS, final_spec
 
 
 def _ts(t: pd.Timestamp) -> int:
@@ -44,6 +45,7 @@ class Engine:
         self.overview: dict = {}
         self._hold: dict = {}
         self.lab: dict = {}
+        self.promise: dict = {}
         self.sizer = Sizer()
         if not self.sizer.available:
             self.log.emit("sizing", f"model sizing unavailable ({self.sizer.error}); running without it", level="warn")
@@ -123,9 +125,9 @@ class Engine:
                         if m is not None:
                             sized["size"] = sized["size"].to_numpy(float) * m.reindex(sig.index).fillna(1.0).to_numpy()
                         plain_b = bt.Book(df, sig.loc[df.index], costs, weight=w, group=inst.group,
-                                          label=f"{a}:{params['n_entry']}")
+                                          label=f"{a}:{params['n_entry']}", stop_step=STOP_STEP_R)
                         sized_b = bt.Book(df, sized.loc[df.index], costs, weight=w, group=inst.group,
-                                          label=f"{a}:{params['n_entry']}")
+                                          label=f"{a}:{params['n_entry']}", stop_step=STOP_STEP_R)
                         live_b, other_b = (sized_b, plain_b) if mode == "live" else (plain_b, sized_b)
                         books.append(live_b)
                         shadow.append(other_b)
@@ -179,6 +181,7 @@ class Engine:
             self._build_performance(res, acct)
             self._build_overview(bars, settings, acct, new_state)
             self._build_lab(mode, start, res, other, scored)
+            self.promise = live_vs_expected(res, start + pd.Timedelta(hours=BAR_HOURS))
             if stored and self.notifier:
                 try:
                     self.notifier(stored)

@@ -188,3 +188,35 @@ def test_engine_runs_model_sizing_in_shadow_and_live():
     eng.store.update_settings(sizing="shadow")
     eng.cycle()
     assert eng.state["equity_paper"] == plain_eq                       # and back: the live account is unchanged
+
+
+def test_live_system_is_the_tested_system():
+    """The live engine's specification must equal the configuration every report tested."""
+    from trader.expand import BASE
+    from trader.live.system import final_spec
+    live = final_spec("standard", {})
+    assert [p for p, _ in live.sleeves] == [p for p, _ in BASE.sleeves]
+    assert [w for _, w in live.sleeves] == [w for _, w in BASE.sleeves]
+    assert live.caps == BASE.caps and live.vol_target == BASE.vol_target
+    assert live.maker_entries and BASE.maker_entries and live.assets == BASE.assets
+
+
+def test_stop_step_cuts_stop_alerts_but_keeps_trades():
+    from trader import backtest as bt
+    from trader.live.system import STOP_STEP_R
+    from trader.strategies import STRATEGIES
+    df = _TrendMarket(pd.Timestamp.now(tz="UTC")).all_bars()["BTC"]
+    sig = STRATEGIES["trend_breakout"].signals(df, {"n_entry": 20, "ema_filter": 200, "midline_stop": True, "atr_stop": 6.0})
+    moves = {}
+    for step in (0.0, STOP_STEP_R):
+        b = bt.Book(df, sig, bt.Costs(), stop_step=step)
+        acct = bt.Account(bt.Risk()); acct.books = [b]
+        n, last = 0, None
+        for i in range(len(df)):
+            b.on_open(i, acct); b.on_bar(i, acct)
+            if b.pos and last is not None and last[0] == b.i_entry and b.stop != last[1]:
+                n += 1
+            last = (b.i_entry, b.stop) if b.pos else None
+        moves[step] = (n, len(acct.trades))
+    assert moves[STOP_STEP_R][0] < 0.75 * moves[0.0][0]              # fewer stop changes to act on
+    assert moves[STOP_STEP_R][1] > 0

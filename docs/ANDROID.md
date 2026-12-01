@@ -15,13 +15,20 @@ KorouX engine ──signal──▶ your server ══ private WebSocket ══�
   connection to your server. Android requires a quiet permanent notification while it runs: *"KorouX live
   alerts · Watching BTC · ETH · Gold · Silver"*. Apps that avoid Google services (Signal, ntfy, Gotify) work
   the same way.
-- **Two signature sounds, each on its own Android channel:**
-  - **New orders:** a rising three-note chime, for new orders and fills (act on these).
-  - **Trade updates:** a soft two-note tone, for stop moves and closed trades.
+- **Notifications are for signals only: things you must do.**
+  - **New orders:** a rising three-note chime. One notification per market per 4h cycle, listing every order
+    to place (e.g. *"LONG Bitcoin · 3 orders to place"*).
+  - **Move stops:** a soft two-note tone. One notification per cycle listing every stop to move
+    (stops only move in steps of at least 0.25R, so you are not asked to nudge them every 4 hours).
+  - Fills and closed trades are **not** notified: they appear in the app's feed. A fill needs no action, and a
+    close happens by itself at the stop you already placed.
 
   You can change either channel's volume or vibration in Android Settings, independently.
-- **Nothing is lost.** After a dead zone, a reboot or deep sleep, the service fetches any signals it missed
-  and shows them. It restarts automatically after a reboot or an app update.
+- **Nothing is lost, and the server checks.** The phone confirms every signal it receives (a delivery receipt).
+  After a dead zone, a reboot or deep sleep, the service fetches any signals it missed and shows them. It
+  restarts automatically after a reboot or an app update. If a phone has not confirmed a signal 10 minutes after
+  it was sent, the server writes a warning to the admin activity log, and the admin **Go-live status** card turns
+  *Signal delivery* amber.
 - **Quiet while the app is open.** The app plays the sound and shows its own banner instead.
 
 ---
@@ -108,8 +115,9 @@ proxy:
 - **On the phone:** the *You* tab shows the alert link: **● connected** with the last contact with your server and
   the last alert. The service pings your server and fetches missed signals every 15 minutes, also while the phone
   sleeps, so "last contact" should never be more than about 15 minutes old.
-- **On the web admin page:** the *Users* table shows each user's **phone alerts** column (connected now, or when
-  last seen), and every signal's log line says how many phone links received it live.
+- **On the web admin page:** the **Go-live status** card checks every link (market data, engine cycle, latest
+  bars, live prices, model sizing, phone alerts, signal delivery). The *Users* table's **phone alerts** column
+  shows each phone (connected now, or when last seen) and the newest signal it confirmed.
 - **After signing in again** (password change, sign-out, reinstall) alerts resume by themselves; no need to
   re-enable them.
 
@@ -120,6 +128,7 @@ proxy:
 | *You* tab says "Alert link not connected" for more than 15 minutes | Battery optimisation or the phone brand's battery manager (table above); then reopen the app once |
 | Alerts arrive late or only when you open the app | Battery optimisation or the phone brand's battery manager (table above) |
 | "KorouX: please sign in again" notification | The session ended (signed out elsewhere, password reset). Open the app and sign in; alerts resume |
+| No notification for a fill or a closed trade | By design from 1.0.7: only orders and stop moves notify. Fills and closes are in the feed |
 | Alerts arrive without sound | Update to 1.0.2 or later (it recreates the alert channels with the KorouX sounds). Then **You → Sound & alert settings**: check that *New orders* and *Trade updates* have sound on, raise the **notification** volume, and turn off Silent / Do Not Disturb (or allow KorouX as an exception) |
 | "App not installed" when updating | The new APK was signed with a different key. Use the same upload key every time (or uninstall first) |
 | The status says "Reconnecting…" | The phone has no internet, or the server or proxy is down: check `docker compose ps` on the VPS |

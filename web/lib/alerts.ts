@@ -5,7 +5,7 @@ const SOUNDS = { order: "/sounds/koroux_order.wav", update: "/sounds/koroux_upda
 type Kind = keyof typeof SOUNDS;
 const players: Partial<Record<Kind, HTMLAudioElement>> = {};
 
-/** New orders, fills and tests use the order sound; stop moves and closes the softer update sound. */
+/** New orders and tests use the order sound; stop moves the softer update sound. */
 export const soundFor = (type?: string): Kind => (type === "STOP_MOVE" || type === "CLOSED" ? "update" : "order");
 
 const player = (k: Kind) => (players[k] = players[k] || new Audio(SOUNDS[k]));
@@ -35,8 +35,11 @@ export function playSound(kind: Kind = "order") {
   a.play().catch(() => undefined);
 }
 
+/** Only signals you act on alert: new orders, stop moves and test alerts. Fills and closes stay in the feed. */
+export const ACTIONABLE = new Set(["ORDER", "STOP_MOVE", "TEST"]);
+
 export function notify(title: string, body: string, type?: string) {
-  if (!alertsEnabled()) return;
+  if (!alertsEnabled() || (type && !ACTIONABLE.has(type))) return;
   playSound(soundFor(type));
   if ("Notification" in window && Notification.permission === "granted") {
     try { new Notification(title, { body, tag: `${PRODUCT}-${Date.now()}`, icon: "/icon-192.png" }); } catch { /* ignore */ }

@@ -294,3 +294,20 @@ def test_admin_sees_each_users_phone_alert_link():
             assert boss["phone_connected"] is True and boss["phone_seen"] > 0
         boss = next(u for u in c.get("/api/admin/users").json() if u["username"] == "boss")
         assert boss["phone_connected"] is False and boss["phone_seen"] > 0
+
+
+def test_phone_confirms_signals_and_admin_sees_delivery():
+    with TestClient(api.app) as c:
+        _login(c)
+        with c.websocket_connect("/ws?mode=signals") as phone:
+            phone.receive_json()
+            phone.send_text("ack:41")
+            phone.send_text("ack:40")                                  # older acks never move it back
+            phone.send_text("ping")
+            assert phone.receive_json()["type"] == "pong"
+            boss = next(u for u in c.get("/api/admin/users").json() if u["username"] == "boss")
+            assert boss["phone_ack"]["id"] == 41
+        api.check_delivery(42)                                         # newer signal not confirmed -> warning
+        assert any("not confirmed by boss" in e["message"] for e in c.get("/api/admin/activity").json())
+        h = c.get("/api/admin/health").json()
+        assert {i["name"] for i in h["items"]} >= {"Market data", "Engine cycle", "Phone alerts", "Signal delivery"}

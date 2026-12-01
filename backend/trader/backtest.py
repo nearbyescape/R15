@@ -111,7 +111,7 @@ class Book:
 
     def __init__(self, df: pd.DataFrame, sig: pd.DataFrame, costs: Costs = Costs(), *,
                  weight: float = 1.0, max_bars: int = 0, label: str = "", group: str | None = None,
-                 funding: pd.Series | None = None):
+                 funding: pd.Series | None = None, stop_step: float = 0.0):
         self.o, self.h, self.l, self.c = (df[k].to_numpy(float) for k in ("open", "high", "low", "close"))
         self.entry = sig["entry"].to_numpy(int)
         self.ex_l = sig["exit_long"].to_numpy(bool)
@@ -124,6 +124,9 @@ class Book:
         self.stop_lvl = sig["stop_level"].to_numpy(float) if "stop_level" in sig else None
         self.t = df.index
         self.costs, self.weight, self.max_bars = costs, weight, max_bars
+        # Manual trading: the stop moves only when the new level is at least stop_step x R away from the current
+        # one (0 = every bar). Mirrors a trader who updates the exchange stop on meaningful moves only.
+        self.stop_step = stop_step
         self.label, self.group = label, group
         self.slip = costs.slippage_bps / 1e4
         bar_hours = (pd.Series(self.t).diff().median().total_seconds() / 3600) if len(df) > 1 else 1
@@ -231,18 +234,21 @@ class Book:
             self.held += 1
             td = self.trail_d[i]
             lvl = self.stop_lvl[i] if self.stop_lvl is not None else np.nan
+            new = self.stop
             if self.pos == 1:
                 self.best = max(self.best, h)
                 if np.isfinite(td):
-                    self.stop = max(self.stop, self.best - td)
+                    new = max(new, self.best - td)
                 if np.isfinite(lvl):
-                    self.stop = max(self.stop, lvl)
+                    new = max(new, lvl)
             else:
                 self.best = min(self.best, l)
                 if np.isfinite(td):
-                    self.stop = min(self.stop, self.best + td)
+                    new = min(new, self.best + td)
                 if np.isfinite(lvl):
-                    self.stop = min(self.stop, lvl)
+                    new = min(new, lvl)
+            if self.stop_step <= 0 or abs(new - self.stop) >= self.stop_step * self.risk_amt / max(self.qty, 1e-300):
+                self.stop = new
             if self.fund_rate is not None and not np.isnan(self.fund_rate[i]):
                 f = self.pos * self.qty * c * self.fund_rate[i]
             else:

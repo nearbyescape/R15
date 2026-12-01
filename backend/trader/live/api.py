@@ -83,6 +83,7 @@ class Hub:
         self.signals_only: set[WebSocket] = set()      # phones' background connections: signals + pings only
         self.trade_subs: set[WebSocket] = set()        # screens that want the relayed Binance trades (?trades=1)
         self.phone_seen: dict[str, int] = {}            # user -> last contact from their phone's alert service (ms)
+        self.phone_ack: dict[str, dict] = {}            # user -> {"id": newest signal id the phone confirmed, "at": ms}
         self.loop: asyncio.AbstractEventLoop | None = None
 
     def publish(self, msg: dict, per_user=None, only_user: str | None = None) -> None:
@@ -122,8 +123,26 @@ log.listeners.append(lambda ev: hub.publish({"type": "activity", "event": ev}))
 relay = TradeRelay([SYMBOLS[a] for a in ASSETS], hub.publish_trades, log)
 
 
+ACTIONABLE = {"ORDER", "STOP_MOVE"}          # trade signals that notify the phone; fills and closes are feed-only
+
+
+def check_delivery(newest: int) -> None:
+    """10 minutes after actionable signals: every user whose phone has alerts must have confirmed them."""
+    for user, seen in list(hub.phone_seen.items()):
+        acked = hub.phone_ack.get(user, {}).get("id", 0)
+        if acked < newest:
+            msg = (f"signal #{newest} not confirmed by {user}'s phone after 10 minutes "
+                   f"(last confirmed #{acked}); it is delivered when the phone reconnects")
+            log.emit("delivery", msg, level="warn")
+            admin_log.emit("delivery", msg, level="warn")
+
+
 def run_cycle() -> list[dict]:
     events = engine.cycle()
+    act = [e["id"] for e in events if e.get("type") in ACTIONABLE and e.get("id")]
+    if act and hub.loop is not None:
+        newest = max(act)
+        hub.loop.call_soon_threadsafe(lambda: hub.loop.call_later(600, check_delivery, newest))
     for e in events:
         hub.publish({"type": "signal", "event": e}, per_user=lambda u, m: {**m, "event": scaled(m["event"], user_scale(u))})
     if events:
@@ -559,8 +578,47 @@ def admin_activity(limit: int = 200, admin: dict = Depends(super_admin)):
 @app.get("/api/admin/users")
 def list_users(admin: dict = Depends(super_admin)):
     """Users, with their phone alert link: connected now, and the last time it was in touch (ms)."""
-    return [{**u, "phone_connected": hub.phones(u["username"]) > 0, "phone_seen": hub.phone_seen.get(u["username"])}
-            for u in auth.users()]
+    return [{**u, "phone_connected": hub.phones(u["username"]) > 0, "phone_seen": hub.phone_seen.get(u["username"]),
+             "phone_ack": hub.phone_ack.get(u["username"])} for u in auth.users()]
+
+
+@app.get("/api/admin/health")
+def health_check(admin: dict = Depends(super_admin)):
+    """Go-live checklist: every part of the signal chain, plus the live account against the tested ranges."""
+    now, ov, st = now_ms(), engine.overview or {}, engine.state or {}
+    items = []
+
+    def item(name, ok, detail, warn=False):
+        items.append({"name": name, "status": "ok" if ok else ("warn" if warn else "fail"), "detail": detail})
+
+    src = ov.get("source", "unknown")
+    item("Market data", src == "binance-futures-live", f"source: {src}" + ("" if src == "binance-futures-live" else
+         " (the live Binance API is not reachable; signals would lag a day)"))
+    last = ov.get("last_cycle")
+    item("Engine cycle", bool(last) and now - last < (BAR_HOURS * 3600 + 900) * 1000,
+         f"last cycle {round((now - last) / 60000)} min ago" if last else "no cycle yet")
+    bars = st.get("last_bar", {})
+    stale = [a for a, t in bars.items() if now / 1000 - t > (3 * 86400 if a in ("GOLD", "SILVER") else 9 * 3600)]
+    item("Latest 4h bars", bool(bars) and not stale, "all markets current" if bars and not stale else f"stale: {', '.join(stale) or 'none yet'}")
+    age = time.time() - relay.last_trade if relay.last_trade else None
+    item("Live prices (server relay)", relay.connected and age is not None and age < 120,
+         f"{'connected' if relay.connected else 'not connected'}, last trade {round(age)} s ago" if age is not None else
+         ("connected, waiting for trades" if relay.connected else "not connected"), warn=True)
+    item("Model sizing", engine.sizer.available, f"{engine.lab.get('mode', 'off')} · trained to "
+         f"{engine.sizer.info.get('trained_through', '')[:10]}" if engine.sizer.available else engine.sizer.error, warn=True)
+    phones = {u: hub.phones(u) > 0 for u in hub.phone_seen}
+    item("Phone alerts", any(phones.values()), ", ".join(f"{u}: {'connected' if c else 'offline'}" for u, c in phones.items())
+         or "no phone has connected yet: open the app and enable notifications", warn=True)
+    newest = max((e["id"] for e in store.events(50) if e.get("type") in ACTIONABLE), default=0)
+    acks = {u: hub.phone_ack.get(u, {}).get("id", 0) for u in hub.phone_seen}
+    item("Signal delivery", all(a >= newest for a in acks.values()) if acks else not newest,
+         (f"newest signal #{newest}; confirmed: " + (", ".join(f"{u} #{a}" for u, a in acks.items()) or "no phone yet")) if newest
+         else "no signals yet",
+         warn=True)
+    ps = ov.get("paper_start")
+    item("Paper account", True, (f"since {pd.Timestamp(ps, unit='s'):%Y-%m-%d %H:%M} UTC · " if ps else "starts at the first cycle · ") + \
+         f"risk {store.settings().get('risk_level')} · {ov.get('positions', 0)} open, {ov.get('orders', 0)} pending")
+    return {"items": items, "promise": engine.promise, "ok": all(i["status"] == "ok" for i in items)}
 
 
 class NewUser(BaseModel):
@@ -609,9 +667,18 @@ async def ws(websocket: WebSocket):
             await websocket.send_json({"type": "hello", "activity": log.recent(150), "overview": engine.overview,
                                        "user": user["username"]})
         while True:
-            if await websocket.receive_text() == "ping":
-                if websocket in hub.signals_only:
-                    hub.phone_seen[user["username"]] = now_ms()
+            text = await websocket.receive_text()
+            if websocket in hub.signals_only:
+                hub.phone_seen[user["username"]] = now_ms()
+                if text.startswith("ack:"):                       # the phone confirms it handled a signal
+                    try:
+                        sid = int(text[4:])
+                        prev = hub.phone_ack.get(user["username"], {}).get("id", 0)
+                        hub.phone_ack[user["username"]] = {"id": max(sid, prev), "at": now_ms()}
+                    except ValueError:
+                        pass
+                    continue
+            if text == "ping":
                 await websocket.send_json({"type": "pong", "ts": now_ms()})
     except WebSocketDisconnect:
         pass

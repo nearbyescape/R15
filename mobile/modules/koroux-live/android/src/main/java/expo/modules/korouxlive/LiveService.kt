@@ -216,35 +216,63 @@ class LiveService : Service() {
   }
 
   // ------------------------------------------------------------------------------------------- notifications
+  /** Lines of each grouped notification (one per market per 4h close for orders, one per close for stops). */
+  private val groups = LinkedHashMap<String, MutableList<String>>()
+
+  /**
+   * Notifies trade signals only: new orders and stop moves (and test alerts). Fills and closes are confirmations
+   * (the exchange stop closes the trade by itself) and stay in the app's feed. Every signal handled, notified or
+   * not, is confirmed to the server ("ack:<id>"), so a missed delivery shows up on the admin page.
+   */
   private fun handle(ev: JSONObject) {
     val id = ev.optLong("id", 0L)
     if (id > 0) {
       if (id <= prefs.lastId) return                                          // already shown
       prefs.lastId = id
     }
-    if (appVisible()) return                                                  // the open app alerts in-app
     val type = ev.optString("type")
-    val channel = if (type == "STOP_MOVE" || type == "CLOSED") CH_UPDATES else CH_ORDERS
-    var body = ev.optString("body")
-    if (type == "ORDER" && ev.has("qty")) {
-      body += " · size %.4f · risk %.2f USDT".format(ev.optDouble("qty"), ev.optDouble("risk_usdt", 0.0))
+    if (id > 0) ws?.send("ack:$id")
+    if (type != "ORDER" && type != "STOP_MOVE" && type != "TEST") return     // fills / closes: feed only
+    if (appVisible()) return                                                  // the open app alerts in-app
+    val channel = if (type == "STOP_MOVE") CH_UPDATES else CH_ORDERS
+    val asset = ev.optString("asset")
+    val cycle = ev.optLong("ts", System.currentTimeMillis())
+    val key = when (type) { "ORDER" -> "order:$asset:$cycle"; "STOP_MOVE" -> "stop:$cycle"; else -> "test:$id" }
+    val line = when (type) {
+      "ORDER" -> ev.optString("title") + (if (ev.has("stop")) " · stop %s".format(fmt(ev.optDouble("stop"))) else "") +
+        (if (ev.has("qty")) " · size %.4f · risk %.2f USDT".format(ev.optDouble("qty"), ev.optDouble("risk_usdt", 0.0)) else "")
+      "STOP_MOVE" -> ev.optString("title").removePrefix("Move stop · ") + ": new stop " + fmt(ev.optDouble("stop"))
+      else -> ev.optString("body")
     }
+    val lines = groups.getOrPut(key) { mutableListOf() }.also { it.add(line) }
+    while (groups.size > 40) groups.remove(groups.keys.first())
+    val title = when {
+      type == "STOP_MOVE" -> if (lines.size == 1) "Move stop · " + line.substringBefore(":") else "Move ${lines.size} stops"
+      type == "ORDER" && lines.size > 1 -> "${ev.optString("side")} ${name(asset)} · ${lines.size} orders to place"
+      else -> ev.optString("title", "KorouX")
+    }
+    val text = if (lines.size == 1) (if (type == "ORDER") line.substringAfter(" · ", line) else line) else lines.first()
+    val style = NotificationCompat.InboxStyle().setBigContentTitle(title)
+    lines.forEach { style.addLine(it) }
     val n = NotificationCompat.Builder(this, channel)
       .setSmallIcon(Channels.smallIcon(this))
       .setColor(Channels.COLOR)
-      .setContentTitle(ev.optString("title", "KorouX"))
-      .setContentText(body)
-      .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+      .setContentTitle(title)
+      .setContentText(text)
+      .setStyle(if (lines.size == 1) NotificationCompat.BigTextStyle().bigText(if (type == "ORDER") ev.optString("body") + "\n" + line else line) else style)
+      .setOnlyAlertOnce(true)                                                // one chime per group
       .setAutoCancel(true)
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setPriority(if (channel == CH_ORDERS) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
       .setContentIntent(openApp())
     if (Build.VERSION.SDK_INT < 26) n.setSound(Channels.soundUri(this, if (channel == CH_ORDERS) "koroux_order" else "koroux_update"))
-    val tag = ev.optString("label", "kx") + ":" + type
-    getSystemService(NotificationManager::class.java)?.notify(tag, id.toInt(), n.build())
+    getSystemService(NotificationManager::class.java)?.notify(key, 1, n.build())
     prefs.lastAlert = System.currentTimeMillis()
   }
+
+  private fun fmt(v: Double): String = if (v >= 1000) "%,.2f".format(v) else if (v >= 10) "%.2f".format(v) else "%.3f".format(v)
+  private fun name(a: String) = when (a) { "BTC" -> "Bitcoin"; "ETH" -> "Ethereum"; "GOLD" -> "Gold"; "SILVER" -> "Silver"; else -> a }
 
   private fun sessionExpired() {
     prefs.enabled = false

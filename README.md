@@ -88,6 +88,17 @@ npx expo prebuild -p android && cd android && ./gradlew assembleRelease
   latest 4h bar. No "closed" alerts are sent for the removed trades, and from then on trades open only on new
   breakouts. Exchange positions are never touched.
 
+## Signals and what to expect
+- **Notifications are signals only:** new orders (one per market per 4h cycle) and stop moves (one per cycle).
+  Fills and closes go to the feed only. Stops move only in steps of at least 0.25R, which gives the same tested
+  results with far fewer stop updates to type in by hand.
+- **Delivery receipts:** the phone confirms every signal; unconfirmed signals after 10 minutes are logged and shown
+  on the admin **Go-live status** card.
+- **Expected (Jan 2024-Nov 2026, four markets, Standard risk):** about 10 new trades a week (usually 3-18):
+  BTC ~3.5, ETH ~3.3, Gold ~1.8, Silver ~1.9, arriving in a few bursts. Win rate ~36%: many small losses, paid for
+  by fewer, larger winners; ~22% a year with a worst fall of ~10%. A typical 4 weeks is flat to slightly up
+  (median +0.35%, usually -2.7% to +7%); the year is made by a few big trends.
+
 ## Model sizing (Lab)
 A gradient-boosted model (meta-labeling) rates every breakout signal from the market at the signal bar and sizes
 it x0.5 to x1.5: strong breakouts larger, weak ones smaller; on average sizes stay about the same. In research it

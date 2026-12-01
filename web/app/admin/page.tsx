@@ -3,13 +3,14 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, Check, Copy, RotateCcw, ShieldCheck, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { field, label } from "@/components/AuthShell";
+import { GoLiveCard } from "@/components/GoLiveCard";
 import { LabCard } from "@/components/LabCard";
 import { Logo } from "@/components/Logo";
 import { get, send } from "@/lib/api";
 import type { Me } from "@/lib/types";
 
 interface U { username: string; role: string; created: number; invited_by: string | null; active: number; equity: number;
-  phone_connected?: boolean; phone_seen?: number | null }
+  phone_connected?: boolean; phone_seen?: number | null; phone_ack?: { id: number; at: number } | null }
 const seen = (ms?: number | null) => {
   if (!ms) return "never connected";
   const s = (Date.now() - ms) / 1000;
@@ -73,6 +74,8 @@ export default function Admin() {
         <span className="pill flex items-center gap-1.5 bg-[#121319] px-3 py-1.5 text-xs font-extrabold text-lime"><ShieldCheck size={14} />Super admin · {me.username}</span>
       </header>
 
+      <GoLiveCard />
+
       <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="card p-6">
         <h2 className="text-xl font-extrabold">Invite someone</h2>
         <p className="text-sm text-body">Each code works once. Share it privately; it expires automatically.</p>
@@ -117,7 +120,7 @@ export default function Admin() {
             <tr key={u.username} className="border-t border-line">
               <td className="py-2.5 font-extrabold">{u.username}</td><td>{u.role === "super_admin" ? "Super admin" : "Invited user"}</td><td>{u.invited_by ?? "—"}</td>
               <td className="num">{u.equity.toLocaleString()} USDT</td>
-              <td>{u.phone_connected ? <span className="font-bold text-gain">● connected</span>
+              <td>{u.phone_connected ? <span className="font-bold text-gain">● connected{u.phone_ack?.id ? <span className="ml-1 font-semibold text-muted">· confirmed #{u.phone_ack.id}</span> : null}</span>
                 : <span className="text-muted" title="The phone's alert link reconnects within 15 minutes of waking">○ {seen(u.phone_seen)}</span>}</td>
               <td className="text-right">{u.role !== "super_admin" && (
                 <button onClick={() => toggle(u)} className={`pill px-3 py-1.5 text-xs font-bold ${u.active ? "bg-loss-soft text-loss" : "bg-gain-soft text-gain"}`}>{u.active ? "Disable" : "Enable"}</button>)}</td>

@@ -41,6 +41,9 @@ def main():
     sub.add_parser("frontier", help="profit vs risk at each base-risk level, with and without model sizing")
     sub.add_parser("diversify", help="strategies that earn when trend loses (lower drawdown, more trades)")
     sub.add_parser("mlmoves", help="ML model trained on triple-barrier profit moves")
+    sub.add_parser("promise-build", help="measure the expected live ranges (writes trader/live/models/expected.json)")
+    sub.add_parser("gold", help="gold only: trend vs Smart Money Concepts and session strategies")
+    sub.add_parser("exits", help="higher win rate through exits (partial take-profit, breakeven stops)")
     sub.add_parser("sizing-train", help="train the live model-sizing model (writes trader/live/models/sizing.joblib)")
     a = ap.parse_args()
 
@@ -96,6 +99,15 @@ def main():
     elif a.cmd == "mlmoves":
         from trader.mlmoves import report as mlmoves_report
         print(f"Report: {mlmoves_report(REPORTS_DIR / f'mlmoves-{date.today().isoformat()}.md')}")
+    elif a.cmd == "promise-build":
+        from trader.live.promise import build
+        build()
+    elif a.cmd == "gold":
+        from trader.gold import report as gold_report
+        print(f"Report: {gold_report()}")
+    elif a.cmd == "exits":
+        from trader.exits import report as exits_report
+        print(f"Report: {exits_report()}")
     elif a.cmd == "sizing-train":
         from trader.live.sizing import train
         train()

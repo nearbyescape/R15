@@ -128,6 +128,20 @@ There's nothing to set up on the server. Phone alerts use a long-lived `/ws` Web
 the nginx config here already keeps it open (a 1-hour read timeout, and the app pings every 30 s). In Nginx
 Proxy Manager, turn on **Websockets Support** for the host.
 
+## Day 1: going live
+1. On the VPS: `git pull && docker compose up -d --build`.
+2. Open the web **Admin** page. The **Go-live status** card must have no red item. *Market data* must say
+   `binance-futures-live`; *Engine cycle* turns green after the first 4h cycle (00, 04, 08, 12, 16, 20 UTC).
+3. Install the latest APK on every phone, sign in, **Enable notifications**, allow *unrestricted battery*, and
+   tap **Send test alert** with the phone locked. *Phone alerts* and *Signal delivery* then turn green.
+4. Optional: **Fresh start** to begin the paper account (and the promise tracking) from today.
+5. Keep the platform risk level at **Standard**: the expected ranges were measured at that level.
+
+The same card then answers *"is the system keeping its promise?"*: the live paper account since the fresh start
+against the tested ranges (trades per week, 4-week return, worst fall, win rate). The ranges come from
+`python -m trader promise-build` (stored in `backend/trader/live/models/expected.json`); rebuild them only after
+changing the system.
+
 ## Day-to-day
 Run these from the `koroux` folder; they only affect KorouX.
 
