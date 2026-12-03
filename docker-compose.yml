@@ -1,63 +1,129 @@
-# KorouX on a shared Docker VPS (other sites already own ports 80/443).
-#
+# SignalDesk — production stack
+#   cp .env.example .env   (fill in the secrets)
 #   docker compose up -d --build
-#
-# The app listens only on 127.0.0.1:${KX_PORT} (default 8015). Your existing reverse proxy
-# (nginx, Nginx Proxy Manager, Traefik, Caddy...) forwards koroux.chaliyaboy.com to it.
-# Ready-made configs are in deploy/. See docs/DEPLOY.md.
-#
-# Empty server with nothing on 80/443?  docker compose --profile standalone up -d --build
-# also starts KorouX's own Caddy with automatic HTTPS.
-name: koroux
+#   docker compose --profile tls up -d --build      # + automatic HTTPS via Caddy (needs DOMAIN)
+# Demo on historical data: see deploy/docker-compose.demo.yml
+
+name: signaldesk
+
+x-backend: &backend
+  image: signaldesk-backend:${APP_VERSION:-latest}
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-signals}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-signals}
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
 
 services:
-  app:
-    build: .
-    image: koroux/app:latest
-    container_name: koroux-app
-    restart: unless-stopped
-    env_file: .env
+  db:
+    image: postgres:16-alpine
     environment:
-      KX_DATA_DIR: /data
-      KX_SECURE_COOKIE: "1"
-      KX_ORIGINS: https://${KX_DOMAIN}
-    ports:
-      - "127.0.0.1:${KX_PORT:-8015}:8000"   # localhost only: never reachable from the internet directly
+      POSTGRES_USER: ${POSTGRES_USER:-signals}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-signals}
     volumes:
-      - koroux-data:/data
-    networks: [koroux]
-    mem_limit: 1536m                        # keeps KorouX from starving the other sites on this VPS
-    cpus: 1.5
-    logging:
-      driver: json-file
-      options: { max-size: "10m", max-file: "5" }
-
-  caddy:                                    # only with --profile standalone
-    profiles: ["standalone"]
-    image: caddy:2.8.4-alpine
-    container_name: koroux-caddy
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
     restart: unless-stopped
+    logging: *logging
+
+  # one-shot: apply database migrations before the API and engine start
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
     depends_on:
-      app:
-        condition: service_healthy
+      db: { condition: service_healthy }
+
+  api:
+    <<: *backend
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  engine:
+    <<: *backend
+    command: ["python", "-m", "app.engine"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    stop_grace_period: 20s
+    # the heartbeat touches this file every 15 s after a successful database write
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/engine.alive') > 90)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10m
+
+  web:
+    image: signaldesk-web:${APP_VERSION:-latest}
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    environment:
+      SEARCH_INDEXING: ${SEARCH_INDEXING:-false}
+      API_UPSTREAM: api:8000
+    ports:
+      - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-8080}:8080"
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logging
+
+  # daily pg_dump of the signal ledger into ./backups (kept BACKUP_KEEP_DAYS days)
+  backup:
+    image: postgres:16-alpine
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-signals}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      PGDATABASE: ${POSTGRES_DB:-signals}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logging
+
+  # optional: automatic HTTPS (Let's Encrypt) in front of `web`
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["tls"]
+    environment:
+      DOMAIN: ${DOMAIN:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp"
-    environment:
-      KX_DOMAIN: ${KX_DOMAIN}
-      ACME_EMAIL: ${ACME_EMAIL}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - koroux-caddy-data:/data
-      - koroux-caddy-config:/config
-    networks: [koroux]
-
-networks:
-  koroux:
-    name: koroux
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+    restart: unless-stopped
+    logging: *logging
 
 volumes:
-  koroux-data:
-  koroux-caddy-data:
-  koroux-caddy-config:
+  pgdata:
+  caddy_data:
+  caddy_config:
