@@ -16,7 +16,7 @@ from app.engine.runner import Engine
 from app.market.replay import ReplayMarketData
 from app.models import Signal
 
-from .conftest import DATA, MODEL, SYMBOLS, needs_data
+from .conftest import DATA, MODEL, SWING, SYMBOLS, needs_data
 
 pytestmark = needs_data
 
@@ -39,13 +39,14 @@ class ManualClock(Clock):
 async def test_engine_matches_replay(tmp_path, frames):
     db.configure(f"sqlite+aiosqlite:///{tmp_path}/e2e.db")
     await db.create_all()
-    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path}/e2e.db", environment="test")
+    settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path}/e2e.db", environment="test",
+                        carry_overnight=True)  # off in production; still exercised here
     start = pd.Timestamp("2026-07-01", tz="UTC")
     end = pd.Timestamp("2026-07-25", tz="UTC")  # ~140 candles: the engine takes ~1.5 s per candle
     clock = ManualClock(start.to_pydatetime() + timedelta(seconds=5))
-    model = MLModel(MODEL)
+    model, swing = MLModel(MODEL), MLModel(SWING)
     market = ReplayMarketData(DATA, clock, SYMBOLS)
-    engine = Engine(settings, market, clock, model, None)
+    engine = Engine(settings, market, clock, model, None, swing=swing)
     await engine.bootstrap()
 
     t = start
@@ -77,7 +78,7 @@ async def test_engine_matches_replay(tmp_path, frames):
                          "hits": r.targets_hit} for r in rows])
 
     full = {s: f for s, f in frames.items()}
-    ref_trades = replay(full, SYMBOLS, set(STRATEGIES), model, start, end - pd.Timedelta(hours=4))
+    ref_trades = replay(full, SYMBOLS, set(STRATEGIES), model, start, end - pd.Timedelta(hours=4), swing=swing)
     ref = pd.DataFrame([{"strategy": x.candidate.strategy, "symbol": x.candidate.symbol,
                          "side": x.state.side, "entry_at": pd.Timestamp(x.state.entry_at),
                          "reason": x.state.exit_reason, "hits": x.state.targets_hit} for x in ref_trades])
@@ -95,3 +96,5 @@ async def test_engine_matches_replay(tmp_path, frames):
     diff = both[both.hits_ref != both.hits_eng]
     assert (both.hits_ref == both.hits_eng).mean() >= 0.9, diff.to_string()
     assert both.hits_eng.max() >= 2  # TP2/TP3 are tracked live
+    d = got[got.strategy == "MLS-4H"]
+    assert len(d) >= 3 and set(d.hits.dropna()) <= {0, 1}  # D: one target, all or nothing

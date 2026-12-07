@@ -1,7 +1,7 @@
 # KorouX: private crypto signal terminal
 
 A private, invite-only trading terminal (koroux.chaliyaboy.com) and Telegram bot that publish crypto
-signals from three 4H strategies (two rule-based, one machine-learning), validated out-of-sample on
+signals from four 4H strategies (two rule-based, two machine-learning), validated out-of-sample on
 2017–2026 Binance data, and track every signal to its result.
 
 | | Strategy | Out-of-sample (2022 → Oct 2026) |
@@ -9,11 +9,15 @@ signals from three 4H strategies (two rule-based, one machine-learning), validat
 | A | **Regime Pullback** `RGP-4H`: RSI(2) washout inside a coin + BTC trend | 1,800 signals · 90.5% win rate · PF 1.30 |
 | B | **Sweep Reversal** `RSR-4H`: failed breakdown/breakout of the 4-day range | 947 signals · 88.3% · PF 1.47 |
 | C | **ML-Ranked** `MLR-4H`: LightGBM, top ~7% confidence (threshold 0.881), retrained quarterly | 4,168 signals · 87.9% · PF 1.47 |
-| | **Published channel (09:00–23:00 IST), live targets and stops** | about 2.4 signals a day · 88.7% win rate · PF 1.43 · +71% at 0.5% risk · max fall 10.7% |
+| D | **ML Swing 1:1.5** `MLS-4H`: second LightGBM model, target 3 ATR, stop 2 ATR (1.5 : 1), top 5% | 1,651 signals · 46.6% · PF 1.30 · avg win +7.2% / loss −4.9% |
+| | **Published channel A+B+C (09:00–23:00 IST), live targets and stops** | about 2.1 signals a day · 89.2% win rate · PF 1.48 · +66% at 0.5% risk · max fall 8.5% |
+| | **Published channel A+B+C+D** | about 2.6 signals a day · 80.0% win rate · PF 1.36 · +162% at 0.5% risk · max fall 25.4% |
 
-Without C, A and B alone published about 1 signal a day and grew only +3.8% over 2022–26; tighter stops with
-1:2 targets, a gold strategy, 1:2 trend strategies and a shorter coin list were all tested and did not help
-(`research/results/trend_rr2.txt`).
+D is the professional-style strategy: small stop, larger target, fewer than half of its signals win and the
+winners pay for the losers. It more than doubles the channel's growth but also its worst fall (D at 0.25% risk
+instead: +109%, max fall 16.7%). 1:2 (target 2 ATR, stop 1 ATR) was tested the same way and failed
+(drawdowns 29–55%, 2026 negative), as did tighter stops on A and B, a gold strategy, 1:2 trend strategies and a
+shorter coin list (`research/results/trend_rr2.txt`).
 
 **The terminal.** The chart fills the screen: drag to move, scroll or pinch to zoom, 15m / 30m / 1H / 4H / 1D
 candles straight from Binance Futures, support and resistance lines for 1D, 4H, 1H, 30m and 15m (swing highs
@@ -23,10 +27,11 @@ and lows merged within 0.6 × ATR), and every active signal's entry, stop and ta
 invitation link from *Admin → Members & invitations*; each link creates one account and stops working the
 moment that account exists (unused links expire after `INVITE_DAYS`). Disabling a member signs them out at once.
 
-Every signal is published with three targets: **TP1 / TP2 / TP3 at 0.5 / 1.0 / 1.5 × ATR**, closing 50 / 30 / 20%
+Every A, B and C signal is published with three targets: **TP1 / TP2 / TP3 at 0.5 / 1.0 / 1.5 × ATR**, closing 50 / 30 / 20%
 of the position, with the stop moved to entry once TP1 fills. Over 2022–26 that kept the win rate (89.3%) and
 return per signal, while 45% of signals also reached TP2 and 30% TP3
 ([research §4](docs/crypto-signal-strategy-research.md#multiple-targets-tp1--tp2--tp3)).
+D signals have one target (1.5R) and a stop that never moves; they close at the target, the stop or after 8 days.
 
 A **risk guard** shows members their open risk (signals still before TP1) on the website and in Telegram, pins
 member rules in the channel, warns administrators early when live results leave the tested range, and lets them

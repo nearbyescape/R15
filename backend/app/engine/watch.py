@@ -25,7 +25,7 @@ from ..telegram import formatting as fmt
 
 log = logging.getLogger(__name__)
 STATE_KEY = "risk_watch"
-TESTED_DRAWDOWN = 10.7  # % — worst fall from a peak of the published book in 2022-2026 testing
+TESTED_DRAWDOWN = 25.4  # % — worst fall from a peak of the published book in 2022-2026 testing
 TESTED_WIN_RATE = 57    # % — worst 30-signal win rate of any strategy in testing
 
 
@@ -55,7 +55,10 @@ async def measures(s, settings: Settings, previous: dict) -> dict[str, dict]:
     }
 
     n = settings.watch_win_rate_window
-    for code in STRATEGIES:
+    for code, spec in STRATEGIES.items():
+        watch = spec.health.get("watch_win_rate", settings.watch_win_rate) * 100
+        critical = spec.health.get("watch_win_rate_critical", settings.watch_win_rate_critical) * 100
+        tested = spec.health.get("tested_win_rate", TESTED_WIN_RATE)
         last = (await s.scalars(select(Signal).where(Signal.strategy == code, Signal.status == "CLOSED",
                                                      Signal.published.is_(True), Signal.carried_from.is_(None),
                                                      Signal.origin.in_(["live", "demo"]))
@@ -63,21 +66,19 @@ async def measures(s, settings: Settings, previous: dict) -> dict[str, dict]:
         key = f"win_rate:{code}"
         if len(last) < n:
             out[key] = {"label": f"{code} last {n}", "value": None, "unit": "%", "level": None,
-                        "watch": settings.watch_win_rate * 100, "critical": settings.watch_win_rate_critical * 100,
+                        "watch": watch, "critical": critical,
                         "text": f"{code}: {len(last)} of {n} signals closed so far"}
             continue
         wins = sum(1 for r in last if (r.pnl_net or 0) > 0)
         wr = wins / n * 100
-        lvl = classify(wr, settings.watch_win_rate * 100, settings.watch_win_rate_critical * 100,
-                       previous.get(key), margin=5.0, higher_is_worse=False)
+        lvl = classify(wr, watch, critical, previous.get(key), margin=5.0, higher_is_worse=False)
         out[key] = {
             "label": f"{code} last {n}", "value": round(wr, 1), "unit": "%", "level": lvl,
-            "watch": settings.watch_win_rate * 100, "critical": settings.watch_win_rate_critical * 100,
+            "watch": watch, "critical": critical,
             "text": (f"{code} won {wins} of its last {n} signals ({wr:.0f}%). "
-                     + (f"That is below the worst 30-signal stretch in testing ({TESTED_WIN_RATE}%). "
+                     + (f"That is below the worst 30-signal stretch in testing ({tested}%). "
                         "Consider switching it to shadow on the admin page." if lvl == "critical" else
-                        f"Watch level {settings.watch_win_rate * 100:.0f}%; the lowest stretch in testing was "
-                        f"{TESTED_WIN_RATE}%.")),
+                        f"Watch level {watch:.0f}%; the lowest stretch in testing was {tested}%.")),
         }
 
     exp = exposure(await repo.open_signals(s, published_only=True), risk)

@@ -227,7 +227,9 @@ The admin console (`/admin`) shows, for each strategy, its mode and rolling heal
 The **kill switch** auto-pauses a live strategy when its last 150 closed signals fall below an 82%
 win rate or a 0.75 profit factor. While paused, the strategy keeps running unpublished. It
 resumes automatically after 50 paper signals with profit factor > 1.1. You can also resume it
-manually. Thresholds are set in `.env` (`KILL_SWITCH_*`).
+manually. Thresholds are set in `.env` (`KILL_SWITCH_*`). Strategy D (MLS-4H, ML Swing 1:1.5)
+wins about 46% of the time by design, so it has its own limits: paused below a 30% win rate or a
+0.70 profit factor over 150 signals (its worst 150 in testing: 36% and 0.73).
 
 `STRATEGY_MODES` in `.env` only seeds the initial modes. After the first start, the admin console
 is the source of truth.
@@ -238,7 +240,7 @@ candle, pausing after several stops) cost more return than they saved, or only h
 they were tuned on. Instead:
 
 - **Open risk.** Published signals still before TP1 can lose their full stop; after TP1 the stop is
-  at entry. The website (Active signals), the 09:00 greeting and the 23:00 summary show how many
+  at entry. D signals have one target and no stop-to-entry, so they count until they close. The website (Active signals), the 09:00 greeting and the 23:00 summary show how many
   there are, long / short, and the total at `DEFAULT_RISK_PCT` each. The calculator adds the trade
   being sized to the signals a member already holds and warns above `MAX_OPEN_RISK_PCT` (5%).
 - **Member rules.** Stop on the exchange at once (stop-market, reduce-only); 0.5% risk per signal
@@ -250,9 +252,10 @@ they were tuned on. Instead:
 
   | Measure | Watch | Beyond testing |
   |---|---|---|
-  | Published book below its peak (at 0.5% per signal) | 8% (6 times in 2022–26) | 17.2% (the worst in testing) |
-  | A strategy's last 30 signals | win rate under 70% (about twice a year) | under 55% (worst stretch 57%) |
-  | Signals before TP1 in one direction | 14 (about 4 days a year) | — |
+  | Published book below its peak (at 0.5% per signal, A+B+C+D) | 12% (about once a year in 2022–26) | 25.4% (the worst in testing) |
+  | A strategy's last 30 signals (A, B, C) | win rate under 70% (about twice a year) | under 55% (worst stretch 57%) |
+  | Strategy D's last 30 signals | win rate under 20% | under 7% (its worst stretch) |
+  | Signals at risk in one direction | 14 (about 3 days a year) | — |
 
   The *Risk guard* card in the admin console shows the same measures. Thresholds: `WATCH_*`.
 - **Pause all new signals.** *Admin → Risk guard → Pause all new signals*, or `/pause` from an

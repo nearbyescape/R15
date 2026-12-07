@@ -164,6 +164,8 @@ def main():
     ap.add_argument("--bars", type=int, default=12)
     ap.add_argument("--oos", default="2025-01-01")
     ap.add_argument("--from-preds", action="store_true", help="reuse saved OOS predictions")
+    ap.add_argument("--threshold-step", type=float, default=THRESHOLD_STEP,
+                    help="--export: share of the way from the 95th toward the 90th percentile (0 = the 95th)")
     ap.add_argument("--universe", default="10", choices=sorted(UNIVERSES),
                     help="10: the original coins; 15 / 20: + the top 5 / all of NEW10 (files tagged _u15 / _u20)")
     ap.add_argument("--export", action="store_true",
@@ -251,10 +253,10 @@ def export_model(data, feats, args, tag, end):
     meta = {
         "strategy": "MLR-4H", "timeframe": args.tf, "features": feats,
         "symbols": SYMBOLS,  # symbol_id feature = index in this list; cross-sectional features use it
-        "version": f"mlr-{args.tf}-{tr.ts.max():%Y-%m-%d}",
+        "version": f"{'mls' if args.tp > args.sl else 'mlr'}-{args.tf}-{tr.ts.max():%Y-%m-%d}",
         "tp_atr": args.tp, "sl_atr": args.sl, "max_bars": args.bars,
-        "threshold": p95 - THRESHOLD_STEP * (p95 - p90), "threshold_p95": p95, "threshold_p90": p90,
-        "threshold_rule": f"95th pct of last-365d in-sample probs, lowered {THRESHOLD_STEP:g} of the way toward the 90th",
+        "threshold": p95 - args.threshold_step * (p95 - p90), "threshold_p95": p95, "threshold_p90": p90,
+        "threshold_rule": f"95th pct of last-365d in-sample probs, lowered {args.threshold_step:g} of the way toward the 90th",
         "max_signals_per_candle": 5, "trained_through": str(tr.ts.max()), "train_rows": int(len(tr)),
         "retrain": "quarterly, expanding window, same recipe (meta_label.py --export)",
     }

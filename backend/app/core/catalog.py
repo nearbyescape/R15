@@ -1,4 +1,4 @@
-"""Static description of the three validated strategies (docs/crypto-signal-strategy-research.md).
+"""Static description of the four validated strategies (docs/crypto-signal-strategy-research.md).
 
 Parameters are the centre of the out-of-sample plateau. Do not tune them live: any change must
 go through the research harness first.
@@ -37,6 +37,13 @@ class StrategySpec:
     rules: str = ""
     basis: str = ""               # one line for the signal message: what the setup is built on
     benchmark: dict = field(default_factory=dict)  # out-of-sample backtest, 10 coins, net of costs, TP1/2/3 plan
+    # health limits that differ from the settings' defaults (a low-win-rate strategy needs its own):
+    # kill_win_rate, kill_profit_factor, watch_win_rate, watch_win_rate_critical, tested_win_rate (%)
+    health: dict = field(default_factory=dict)
+
+    @property
+    def single_target(self) -> bool:
+        return len(self.targets_atr) == 1
 
 
 RGP = StrategySpec(
@@ -91,8 +98,33 @@ MLR = StrategySpec(
                "avg_win_pct": 1.34, "avg_loss_pct": 6.62, "tp1_rate": 0.879, "tp2_rate": 0.456, "tp3_rate": 0.305},
 )
 
-STRATEGIES: dict[str, StrategySpec] = {s.code: s for s in (RGP, RSR, MLR)}
-BOOK_BENCHMARK = {"period": "2022-01 → 2026-10", "signals": 6684, "win_rate": 0.887,
-                  "breakeven_win_rate": 0.847, "profit_factor": 1.41, "net_pct": 0.32,
-                  "avg_win_pct": 1.25, "avg_loss_pct": 6.93, "cagr_at_half_pct_risk": 0.175,
-                  "max_dd_at_half_pct_risk": 0.178, "tp1_rate": 0.887, "tp2_rate": 0.450, "tp3_rate": 0.302}
+MLS = StrategySpec(
+    code="MLS-4H", letter="D", name="ML Swing 1:1.5", kind="model", priority=4,
+    tp_atr=3.0, sl_atr=2.0, max_bars=48,
+    params={"max_per_candle": 5},
+    targets_atr=(3.0,), target_sizes=(1.0,), breakeven=False,
+    basis="LightGBM model · 48 features · 1:1.5 reward to risk · completed 4H candle",
+    summary=("A second LightGBM model, trained for swings: the probability that price travels 3 ATR "
+             "in the trade's favour before it goes 2 ATR against it. Only its top 5% of scores are "
+             "published. It wins less than half the time; its winners are 1.5x its losers."),
+    rules=("score = P(+3 ATR before -2 ATR within 48 candles | 48 features)\n"
+           "signal if score >= model threshold (95th percentile of the last year), best 5 per candle\n"
+           "one target: TP at 3.0 x ATR(14), closes the whole position (1.5R)\n"
+           "SL 2.0 x ATR(14), never moved · time stop 48 candles (8 days)\n"
+           "retrained quarterly on an expanding window"),
+    benchmark={"period": "2022-01 → 2026-12 (walk-forward)", "signals": 1651, "win_rate": 0.466,
+               "breakeven_win_rate": 0.403, "profit_factor": 1.30, "net_pct": 0.76,
+               "avg_win_pct": 7.19, "avg_loss_pct": 4.85, "tp1_rate": 0.412, "reward_risk": 1.5,
+               "cagr_at_half_pct_risk": 0.213, "max_dd_at_half_pct_risk": 0.285},
+    # testing: worst 30-signal win rate 7%, lowest 150-signal profit factor 0.73 and win rate 36%
+    health={"kill_win_rate": 0.30, "kill_profit_factor": 0.70, "watch_win_rate": 0.20,
+            "watch_win_rate_critical": 0.07, "tested_win_rate": 7},
+)
+
+STRATEGIES: dict[str, StrategySpec] = {s.code: s for s in (RGP, RSR, MLR, MLS)}
+MODEL_STRATEGIES = (MLR, MLS)
+# the published channel (09:00-23:00 IST), all four strategies, 1h paths, 0.5% risk per signal
+BOOK_BENCHMARK = {"period": "2022-01 → 2026-12 · published hours", "signals": 4714, "win_rate": 0.800,
+                  "breakeven_win_rate": 0.746, "profit_factor": 1.36, "net_pct": 0.41,
+                  "avg_win_pct": 1.94, "avg_loss_pct": 5.69, "cagr_at_half_pct_risk": 0.216,
+                  "max_dd_at_half_pct_risk": 0.254}

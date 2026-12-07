@@ -45,8 +45,9 @@ class Settings(BaseSettings):
     replay_speed: float = 600.0  # simulated seconds per real second (600 => one 4h candle / 24 s)
 
     # --- strategies -------------------------------------------------------------------------
-    model_path: str = "/app/models/mlr_4h_tp0.5_sl3.0_b24"
-    strategy_modes: str = "RGP-4H=live,RSR-4H=live,MLR-4H=live"  # live | shadow | off
+    model_path: str = "/app/models/mlr_4h_tp0.5_sl3.0_b24"         # strategy C (empty: C off)
+    swing_model_path: str = "/app/models/mlr_4h_tp3.0_sl2.0_b48"   # strategy D, 1:1.5 (empty: D off)
+    strategy_modes: str = "RGP-4H=live,RSR-4H=live,MLR-4H=live,MLS-4H=live"  # live | shadow | off
     default_risk_pct: float = 0.5
     cost_entry: float = 0.0007   # taker fee + slippage
     cost_tp: float = 0.0002      # maker fee (take-profit is a resting limit order)
@@ -60,12 +61,12 @@ class Settings(BaseSettings):
     # --- risk guard (warnings and member guidance; never changes which signals publish) -----
     max_open_risk_pct: float = 5.0         # member rule: total risk across signals still before TP1
     risk_note_signals: int = 10            # signal post notes high open risk from this many before TP1
-    watch_drawdown_pct: float = 6.0        # admin alert: published book this far below its peak
-    watch_drawdown_critical_pct: float = 10.7  # the worst in 2022-2026 testing (A + B + C)
+    watch_drawdown_pct: float = 12.0       # admin alert: published book this far below its peak
+    watch_drawdown_critical_pct: float = 25.4  # the worst in 2022-2026 testing (A + B + C + D)
     watch_win_rate_window: int = 30
     watch_win_rate: float = 0.70           # admin alert: a strategy's last 30 signals below this
     watch_win_rate_critical: float = 0.55  # below the worst 30-signal stretch in testing (57%)
-    watch_same_direction: int = 12         # admin alert: this many before TP1 in one direction
+    watch_same_direction: int = 14         # admin alert: this many before TP1 in one direction
 
     # --- telegram (BotFather) ---------------------------------------------------------------
     telegram_bot_token: SecretStr | None = None

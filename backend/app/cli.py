@@ -21,9 +21,9 @@ from sqlalchemy import func, select
 
 from . import db, log
 from .config import get_settings
-from .core.catalog import INTERVAL, STRATEGIES
+from .core.catalog import INTERVAL, MLS, STRATEGIES
 from .core.lifecycle import Costs
-from .core.ml import MLModel
+from .core.ml import MLModel, model_symbols
 from .core.replay import replay
 from .market.base import Kline
 from .models import Signal
@@ -33,7 +33,8 @@ from .services import repo
 async def import_candles(directory: str) -> None:
     settings = get_settings()
     model = MLModel.try_load(settings.model_path)
-    symbols = sorted(set(settings.symbols) | {"BTCUSDT"} | (set(model.symbols) if model else set()))
+    swing = MLModel.try_load(settings.swing_model_path)
+    symbols = sorted(set(settings.symbols) | {"BTCUSDT"} | model_symbols(model, swing))
     for sym in symbols:
         path = Path(directory) / f"{sym}_{INTERVAL}.parquet"
         if not path.exists():
@@ -55,13 +56,14 @@ async def backfill_ledger(since: str, until: str | None) -> None:
     origin=backfill (never published, excluded from live statistics by default)."""
     settings = get_settings()
     model = MLModel.try_load(settings.model_path)
-    symbols = sorted(set(settings.symbols) | {"BTCUSDT"} | (set(model.symbols) if model else set()))
+    swing = MLModel.try_load(settings.swing_model_path)
+    symbols = sorted(set(settings.symbols) | {"BTCUSDT"} | model_symbols(model, swing))
     async with db.sessions()() as s:
         frames = {sym: await repo.load_frame(s, sym, INTERVAL) for sym in symbols}
     start = pd.Timestamp(since, tz="UTC")
     end = pd.Timestamp(until, tz="UTC") if until else max(f.ts.iloc[-1] for f in frames.values())
     trades = replay(frames, settings.symbols, set(STRATEGIES), model, start, end,
-                    Costs(settings.cost_entry, settings.cost_tp, settings.cost_exit))
+                    Costs(settings.cost_entry, settings.cost_tp, settings.cost_exit), swing=swing)
     added = 0
     async with db.sessions()() as s:
         for t in trades:
@@ -77,7 +79,8 @@ async def backfill_ledger(since: str, until: str | None) -> None:
                 atr=c.atr,
                 tp_atr=c.tp_atr, sl_atr=c.sl_atr, max_bars=c.max_bars, regime_coin=c.regime_coin,
                 regime_btc=c.regime_btc, model_prob=c.model_prob,
-                model_version=model.version if (model and c.model_prob is not None) else None,
+                model_version=((swing if c.strategy == MLS.code else model).version
+                               if c.model_prob is not None else None),
                 mode="backfill", published=False,
                 status="CLOSED" if st.closed else "ACTIVE", exit_reason=st.exit_reason,
                 exit_price=st.exit_price, exit_at=st.exit_at, pnl_gross=t.result.get("gross"),

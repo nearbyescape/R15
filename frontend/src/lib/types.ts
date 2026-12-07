@@ -18,6 +18,7 @@ export interface Benchmark {
   tp1_rate?: number; // fraction of signals reaching TP1 / TP2 / TP3
   tp2_rate?: number;
   tp3_rate?: number;
+  reward_risk?: number; // single-target strategies: target distance / stop distance
 }
 
 export interface StrategyMeta {

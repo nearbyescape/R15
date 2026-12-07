@@ -95,13 +95,15 @@ async def database_checks(settings: Settings) -> list[Check]:
     return [Check(PASS, "Database", f"reachable, migrations at {head}")]
 
 
-def model_check(settings: Settings) -> Check:
-    if not settings.model_path:
-        return Check(PASS, "ML model", "not used: strategies A and B only")
-    model = MLModel.try_load(settings.model_path)
+def model_check(settings: Settings, path: str | None = None, label: str = "ML model",
+                strategy: str = "strategy C (MLR-4H)") -> Check:
+    path = settings.model_path if path is None else path
+    if not path:
+        return Check(PASS, label, f"not used: {strategy} off")
+    model = MLModel.try_load(path)
     if model is None:
-        return Check(FAIL, "ML model", f"not found at {settings.model_path}: strategy C (MLR-4H) cannot run")
-    return Check(PASS, "ML model", f"{model.version}, {len(model.symbols)} markets, threshold {model.threshold:.3f}")
+        return Check(FAIL, label, f"not found at {path}: {strategy} cannot run")
+    return Check(PASS, label, f"{model.version}, {len(model.symbols)} markets, threshold {model.threshold:.3f}")
 
 
 async def binance_checks(settings: Settings, http: httpx.AsyncClient | None = None) -> list[Check]:
@@ -219,6 +221,7 @@ async def run(settings: Settings, send: bool = False) -> list[Check]:
     checks = config_checks(settings)
     checks += await database_checks(settings)
     checks.append(model_check(settings))
+    checks.append(model_check(settings, settings.swing_model_path, "Swing model", "strategy D (MLS-4H)"))
     checks += await binance_checks(settings)
     checks += await telegram_checks(settings, send=send)
     return checks

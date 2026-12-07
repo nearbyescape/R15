@@ -9,6 +9,7 @@ REPO = Path(__file__).resolve().parents[2]
 RESEARCH = REPO / "research"
 DATA = RESEARCH / "data" / "parquet"
 MODEL = RESEARCH / "results" / "models" / "mlr_4h_tp0.5_sl3.0_b24"
+SWING = RESEARCH / "results" / "models" / "mlr_4h_tp3.0_sl2.0_b48"
 SYMBOLS = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT",
            "ADAUSDT", "DOGEUSDT", "AVAXUSDT", "LINKUSDT", "DOTUSDT"]
 

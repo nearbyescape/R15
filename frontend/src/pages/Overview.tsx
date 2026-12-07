@@ -149,7 +149,7 @@ export default function Overview() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Signal desk</h1>
           <p className="mt-1 text-sm text-muted">
-            Three validated 4H strategies across {meta?.universe.length ?? 10} markets · published {meta ? `${meta.session.start}–${meta.session.end} ${meta.session.tz_abbr}` : "during the session"} · every result recorded.
+            Four validated 4H strategies across {meta?.universe.length ?? 10} markets · published {meta ? `${meta.session.start}–${meta.session.end} ${meta.session.tz_abbr}` : "during the session"} · every result recorded.
           </p>
         </div>
         <Link to="/strategies" className="btn">How the strategies work <ArrowRight size={14} /></Link>

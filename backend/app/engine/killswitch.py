@@ -14,6 +14,7 @@ from sqlalchemy import desc, select
 
 from ..config import Settings
 from ..core import stats
+from ..core.catalog import STRATEGIES
 from ..models import Signal, StrategyState
 from ..services import repo
 from ..telegram import formatting as fmt
@@ -24,6 +25,13 @@ log = logging.getLogger(__name__)
 def _rows(signals):
     return [{"exit_at": r.exit_at, "pnl_net": r.pnl_net, "r_multiple": r.r_multiple,
              "exit_reason": r.exit_reason} for r in signals]
+
+
+def kill_limits(code: str, settings: Settings) -> tuple[float, float]:
+    """Minimum win rate and profit factor: the strategy's own (catalog `health`) or the defaults."""
+    h = STRATEGIES[code].health if code in STRATEGIES else {}
+    return (h.get("kill_win_rate", settings.kill_switch_min_win_rate),
+            h.get("kill_profit_factor", settings.kill_switch_min_profit_factor))
 
 
 async def review_strategy(s, code: str, settings: Settings, telegram, now: datetime) -> None:
@@ -39,11 +47,11 @@ async def review_strategy(s, code: str, settings: Settings, telegram, now: datet
             return
         h = stats.rolling_health(_rows(last))
         pf = h["profit_factor"] if h["profit_factor"] is not None else float("inf")
-        if h["win_rate"] < settings.kill_switch_min_win_rate or pf < settings.kill_switch_min_profit_factor:
+        min_wr, min_pf = kill_limits(code, settings)
+        if h["win_rate"] < min_wr or pf < min_pf:
             st.auto_paused, st.paused_at = True, now
             st.pause_reason = (f"last {h['signals']} signals: win rate {h['win_rate'] * 100:.1f}% "
-                               f"(min {settings.kill_switch_min_win_rate * 100:.0f}%), profit factor "
-                               f"{pf:.2f} (min {settings.kill_switch_min_profit_factor:.2f})")
+                               f"(min {min_wr * 100:.0f}%), profit factor {pf:.2f} (min {min_pf:.2f})")
             await repo.log_event(s, "warning", "strategy.paused", f"{code} auto-paused: {st.pause_reason}")
             if telegram:  # admins only: the channel carries signals and session messages
                 await telegram.enqueue_admin(s, fmt.alert(settings.app_name, "warning", "strategy.paused",

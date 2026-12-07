@@ -11,10 +11,10 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from .catalog import BAR_SECONDS, MLR, STRATEGIES
+from .catalog import BAR_SECONDS, MLR, MLS, STRATEGIES
 from .evaluate import Candidate, coin_series, select_candidates
 from .lifecycle import Bar, Costs, TradeState, levels, pnl, step, target_prices
-from .ml import MLModel, universe_features
+from .ml import MLModel, model_symbols, universe_features
 
 BAR = pd.Timedelta(seconds=BAR_SECONDS)
 
@@ -63,13 +63,15 @@ def new_trade(c: Candidate, entry: float, entry_at, multi_target: bool = True) -
 
 def replay(frames: dict[str, pd.DataFrame], symbols: list[str], enabled: set[str],
            model: MLModel | None, start: pd.Timestamp, end: pd.Timestamp,
-           costs: Costs | None = None, multi_target: bool = True) -> list[ReplayTrade]:
+           costs: Costs | None = None, multi_target: bool = True,
+           swing: MLModel | None = None) -> list[ReplayTrade]:
     costs = costs or Costs()
     btc = frames["BTCUSDT"]
-    universe = set(symbols) | (set(model.symbols) if model else set())
+    universe = set(symbols) | model_symbols(model, swing)
     series = {s: coin_series(frames[s], btc, s) for s in universe if s in frames}
     index = {s: pd.Series(np.arange(len(frames[s])), index=frames[s].ts) for s in series}
     scores = ml_scores_by_time(frames, model, start, end) if (model and MLR.code in enabled) else {}
+    swing_scores = ml_scores_by_time(frames, swing, start, end) if (swing and MLS.code in enabled) else {}
 
     times = sorted({t for s in series for t in frames[s].ts if start <= t <= end})
     open_trades: dict[tuple[str, str], ReplayTrade] = {}   # hold their coin until TP1 or exit
@@ -94,7 +96,8 @@ def replay(frames: dict[str, pd.DataFrame], symbols: list[str], enabled: set[str
                 done.append(tr)
         # 2) evaluate candle t at its close; fills at the next candle's open
         rows = {s: (series[s], int(index[s][t])) for s in series if t in index[s].index}
-        cands = select_candidates(t, rows, scores.get(t, []), symbols, set(open_trades), enabled, model)
+        cands = select_candidates(t, rows, scores.get(t, []), symbols, set(open_trades), enabled, model,
+                                  swing, swing_scores.get(t, []))
         for c in cands:
             j = index[c.symbol].get(t + BAR)
             if j is None:

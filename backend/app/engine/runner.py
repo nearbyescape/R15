@@ -21,10 +21,10 @@ from sqlalchemy import select
 
 from .. import __version__, db
 from ..config import Settings
-from ..core.catalog import BAR_SECONDS, INTERVAL, MLR, STRATEGIES
+from ..core.catalog import BAR_SECONDS, INTERVAL, MLR, MLS, STRATEGIES
 from ..core.evaluate import Candidate, evaluate_candle, regime_snapshot
 from ..core.lifecycle import Bar, Costs, pnl, step
-from ..core.ml import MLModel
+from ..core.ml import MLModel, model_symbols
 from ..core.replay import new_trade
 from ..core.risk import exposure
 from ..core.session import Session
@@ -47,15 +47,17 @@ ALIVE_FILE = "/tmp/engine.alive"  # touched by the heartbeat; read by the contai
 
 class Engine:
     def __init__(self, settings: Settings, market: MarketData, clock: Clock,
-                 model: MLModel | None, telegram: TelegramService | None = None):
+                 model: MLModel | None, telegram: TelegramService | None = None,
+                 swing: MLModel | None = None):
         self.settings = settings
         self.market = market
         self.clock = clock
-        self.model = model
+        self.model = model    # strategy C
+        self.swing = swing    # strategy D
         self.telegram = telegram
         self.costs = Costs(settings.cost_entry, settings.cost_tp, settings.cost_exit)
         self.symbols = settings.symbols
-        needed = set(self.symbols) | {"BTCUSDT"} | (set(model.symbols) if model else set())
+        needed = set(self.symbols) | {"BTCUSDT"} | model_symbols(model, swing)
         self.data_symbols = sorted(needed)
         self.frames: dict[str, pd.DataFrame] = {}
         self.current_open: dict[str, tuple[datetime, float]] = {}
@@ -75,7 +77,8 @@ class Engine:
                 self.clock.jump_to(resume)  # demo restarted: continue where it stopped
         await self.event("info", "engine.start",
                          f"engine {__version__} started ({self.market.name}, origin={self.origin})",
-                         {"symbols": self.symbols, "model": self.model.version if self.model else None},
+                         {"symbols": self.symbols, "model": self.model.version if self.model else None,
+                          "swing_model": self.swing.version if self.swing else None},
                          alert=True)
         for sym in self.data_symbols:
             await self.backfill(sym)
@@ -186,7 +189,7 @@ class Engine:
         enabled = {c for c, st in states.items() if st.mode != "off"}
         frames = {k: v[v.ts <= t] for k, v in self.frames.items() if not v.empty}
         cands, scores = await asyncio.to_thread(evaluate_candle, frames, t, self.symbols, open_positions,
-                                                enabled, self.model)
+                                                enabled, self.model, self.swing)
         created = []
         for c in cands:
             sig = await self.open_signal(c, states[c.strategy])
@@ -204,6 +207,9 @@ class Engine:
         await self.event("info", "candle.evaluated",
                          f"{t:%Y-%m-%d %H:%M} evaluated: {len(created)} new signal(s)",
                          {"signals": [s.uid for s in created]})
+
+    def model_for(self, code: str) -> MLModel | None:
+        return self.swing if code == MLS.code else self.model
 
     async def entry_open(self, symbol: str, entry_at: datetime) -> float | None:
         """Open of the candle starting at `entry_at`: the price members enter at."""
@@ -256,7 +262,7 @@ class Engine:
                 stop_current=st.stop_loss, fills=[], targets_hit=0,
                 atr=c.atr, tp_atr=c.tp_atr, sl_atr=c.sl_atr, max_bars=c.max_bars,
                 regime_coin=c.regime_coin, regime_btc=c.regime_btc, model_prob=c.model_prob,
-                model_version=self.model.version if (c.model_prob is not None and self.model) else None,
+                model_version=self.model_for(c.strategy).version if c.model_prob is not None else None,
                 mode="live" if published else ("shadow" if state.mode != "live"
                                                else "paused" if state.auto_paused
                                                else "offhours" if not in_session else "halted"),
@@ -412,6 +418,8 @@ class Engine:
                         "fine_interval": self.market.fine_interval, "version": __version__,
                         "model": self.model.version if self.model else None,
                         "model_threshold": self.model.threshold if self.model else None,
+                        "swing_model": self.swing.version if self.swing else None,
+                        "swing_threshold": self.swing.threshold if self.swing else None,
                         "uptime_s": int(time.time() - self.started), "telegram_queue": tg,
                         "telegram_enabled": bool(self.telegram and self.telegram.enabled),
                         "candles": {k: str(v.ts.iloc[-1]) for k, v in self.frames.items() if len(v)},

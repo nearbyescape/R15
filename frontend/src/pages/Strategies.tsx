@@ -13,7 +13,7 @@ function ExitPlan({ s, b }: { s: StrategyMeta; b: Benchmark }) {
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line p-5">
         <div>
-          <h2 className="text-sm font-semibold">Exit plan: three targets, then a risk-free runner</h2>
+          <h2 className="text-sm font-semibold">Exit plan (A, B, C): three targets, then a risk-free runner</h2>
           <p className="mt-1 max-w-2xl text-sm text-muted">
             Every signal carries three take-profit limits measured in ATR(14), the average 4H range of the coin, so the distances adapt
             to each coin's volatility. TP1 is the validated target; TP2 and TP3 let part of the position run.
@@ -56,12 +56,13 @@ export default function Strategies() {
         <h1 className="text-2xl font-semibold tracking-tight">Strategies & methodology</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
           About 33,000 strategy variants were backtested on Binance candles from 2017 to 2026. Each was tuned on one period and judged on a later
-          period it never saw, net of fees. Three survived. All run on the 4H chart with a small first target and a wider stop. That gives
-          a high hit rate, but the edge is the margin above the break-even hit rate, not the hit rate itself.
+          period it never saw, net of fees. Four survived, all on the 4H chart. A, B and C take a small first target with a wider stop: a high
+          hit rate, where the edge is the margin above the break-even hit rate. D is the opposite: a 1.5 : 1 reward to risk that wins
+          less than half the time and earns from the size of its winners.
         </p>
       </div>
 
-      <ExitPlan s={meta.strategies[0]} b={b} />
+      <ExitPlan s={meta.strategies[0]} b={meta.strategies[0].benchmark} />
 
       <Card className="card-pad">
         <div className="label">Combined book · out-of-sample {b.period}</div>
@@ -79,7 +80,7 @@ export default function Strategies() {
         </div>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 md:grid-cols-2 2xl:grid-cols-4">
         {meta.strategies.map((s) => {
           const st = STRATEGY_STYLE[s.code];
           return (
@@ -109,6 +110,9 @@ export default function Strategies() {
                     ["Profit factor", num(s.benchmark.profit_factor)],
                     ["Avg win", `+${num(s.benchmark.avg_win_pct)}%`],
                     ["Avg loss", `−${num(s.benchmark.avg_loss_pct)}%`],
+                    ...(s.benchmark.reward_risk !== undefined
+                      ? [["Reward : risk", `${num(s.benchmark.reward_risk, 1)} : 1`], ["Max drop @ 0.5%", s.benchmark.max_dd_at_half_pct_risk ? `${num(s.benchmark.max_dd_at_half_pct_risk * 100, 1)}%` : "—"]]
+                      : []),
                     ...(s.benchmark.tp2_rate !== undefined && s.benchmark.tp3_rate !== undefined
                       ? [["Reached TP2", `${num(s.benchmark.tp2_rate * 100, 1)}%`], ["Reached TP3", `${num(s.benchmark.tp3_rate * 100, 1)}%`]]
                       : []),
@@ -134,12 +138,13 @@ export default function Strategies() {
         <Card className="card-pad">
           <h2 className="text-sm font-semibold">Risk you should expect</h2>
           <ul className="mt-2 space-y-1.5 text-sm text-muted">
-            <li>• Average win ≈ +1.2%, average loss ≈ −7%: about one stop for every eight signals that reach TP1.</li>
+            <li>• A, B, C: average win ≈ +1.2%, average loss ≈ −7%: about one stop for every eight signals that reach TP1.</li>
+            <li>• D: average win ≈ +7%, average loss ≈ −4.9%, about 46% winners. Runs of 8+ stops in a row happened about three times a year (worst: 23).</li>
             <li>• Losing streaks of 8–12 signals and rough stretches (win rate near 57%) occurred in the backtest.</li>
             <li>• At 0.5% risk per signal the backtest drawdown peaked at {b.max_dd_at_half_pct_risk ? `${num(b.max_dd_at_half_pct_risk * 100, 1)}%` : "≈18%"}. At 1% it would have roughly doubled.</li>
-            <li>• Losses only come from signals stopped before TP1. After TP1 the stop sits at entry, so the rest of the trade can no longer lose.</li>
+            <li>• A, B, C lose only on signals stopped before TP1: after TP1 the stop sits at entry. D's stop never moves; it is a win at the target or a loss at the stop (or a time exit after 8 days).</li>
             <li>• Spot-exchange fees (0.1% per side) remove most of the edge. Use low-fee perpetual futures at 1×.</li>
-            <li>• A strategy pauses automatically if its last 150 signals fall below an 82% win rate or a 0.75 profit factor.</li>
+            <li>• A strategy pauses automatically if its last 150 signals fall below an 82% win rate or a 0.75 profit factor (D: 30% and 0.70).</li>
           </ul>
         </Card>
       </div>

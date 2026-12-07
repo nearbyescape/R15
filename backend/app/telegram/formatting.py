@@ -107,7 +107,10 @@ def ticker(sig: Signal) -> str:
 
 def setup(sig: Signal) -> str:
     spec = STRATEGIES[sig.strategy]
-    if spec.kind == "model":
+    if spec.kind == "model" and spec.single_target:
+        detail = (f"Swing score {sig.model_prob * 100:.0f}% (top 5%)" if sig.model_prob is not None
+                  else "Model ranked")
+    elif spec.kind == "model":
         detail = f"Model confidence {sig.model_prob * 100:.0f}%" if sig.model_prob is not None else "Model ranked"
     elif sig.regime_coin == sig.regime_btc and sig.regime_coin:
         detail = ("Uptrend" if sig.regime_coin == 1 else "Downtrend") + " (coin + BTC)"
@@ -132,6 +135,9 @@ def new_signal(sig: Signal, style: Style) -> str:
     ]
     if len(targets) == 1:
         lines.append(f"Take profit: {price(targets[0][0])}")
+        risk = abs(sig.entry_price - sig.stop_loss)
+        if risk > 0:
+            lines.append(f"Reward : risk = {abs(targets[0][0] - sig.entry_price) / risk:.1f} : 1")
     else:
         lines += [f"TP{i} ({size_pct(z)}): {price(p)}" for i, (p, z) in enumerate(targets, 1)]
         if sig.breakeven:

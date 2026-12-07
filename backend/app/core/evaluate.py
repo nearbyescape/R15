@@ -1,10 +1,11 @@
-"""Turn closed 4h candles into signal candidates for all three strategies.
+"""Turn closed 4h candles into signal candidates for all four strategies.
 
 Selection rules (same as the combined-book backtest):
 * a strategy holds at most one open signal per coin and ignores triggers while one is open
-* at most one new signal per coin per candle, priority RGP-4H > RSR-4H > MLR-4H
-* MLR-4H publishes calls with prob >= threshold only, at most N per candle (most confident
-  first); when both directions of a coin qualify it keeps the more confident one
+* at most one new signal per coin per candle, priority RGP-4H > RSR-4H > MLR-4H > MLS-4H
+* the model strategies (MLR-4H, MLS-4H: each its own model) publish calls with prob >= the
+  model's threshold only, at most N per candle (most confident first); when both directions of
+  a coin qualify they keep the more confident one
 
 All indicators are causal, so they are computed once over the full history and read at the
 evaluated candle. The live engine and the historical replay share `select_candidates`.
@@ -18,8 +19,8 @@ import numpy as np
 import pandas as pd
 
 from . import indicators as ta
-from .catalog import MLR, RGP, RSR
-from .ml import MLModel
+from .catalog import MLR, MLS, RGP, RSR
+from .ml import MLModel, model_symbols
 from .rules import btc_trend_for, regime_pullback, sweep_reversal
 
 
@@ -66,8 +67,10 @@ def coin_series(df: pd.DataFrame, btc: pd.DataFrame, symbol: str) -> CoinSeries:
 def select_candidates(t: pd.Timestamp, rows: dict[str, tuple[CoinSeries, int]],
                       ml_scores: list[tuple[str, int, float]], symbols: list[str],
                       open_positions: set[tuple[str, str]], enabled: set[str],
-                      model: MLModel | None) -> list[Candidate]:
-    """`rows[symbol] = (series, index of candle t)` for every coin that has candle t."""
+                      model: MLModel | None, swing: MLModel | None = None,
+                      swing_scores: list[tuple[str, int, float]] = ()) -> list[Candidate]:
+    """`rows[symbol] = (series, index of candle t)` for every coin that has candle t. `model` and
+    `ml_scores` are strategy C's, `swing` and `swing_scores` strategy D's."""
     out: list[Candidate] = []
     taken: set[str] = set()
 
@@ -90,33 +93,38 @@ def select_candidates(t: pd.Timestamp, rows: dict[str, tuple[CoinSeries, int]],
                 taken.add(sym)
                 out.append(make(spec.code, sym, side, spec.tp_atr, spec.sl_atr, spec.max_bars))
 
-    if MLR.code in enabled and model is not None:
+    for code, m, scores in ((MLR.code, model, ml_scores), (MLS.code, swing, swing_scores)):
+        if code not in enabled or m is None:
+            continue
         best: dict[str, tuple[int, float]] = {}
-        for sym, side, prob in ml_scores:
-            if prob >= model.threshold and prob > best.get(sym, (0, -1.0))[1]:
+        for sym, side, prob in scores:
+            if prob >= m.threshold and prob > best.get(sym, (0, -1.0))[1]:
                 best[sym] = (side, prob)
         picked = 0
         for sym, (side, prob) in sorted(best.items(), key=lambda kv: -kv[1][1]):
-            if picked >= model.max_per_candle:
+            if picked >= m.max_per_candle:
                 break
-            if sym in taken or sym not in rows or sym not in symbols or (MLR.code, sym) in open_positions:
+            if sym in taken or sym not in rows or sym not in symbols or (code, sym) in open_positions:
+                continue
+            if not np.isfinite(rows[sym][0].atr[rows[sym][1]]):
                 continue
             taken.add(sym)
             picked += 1
-            out.append(make(MLR.code, sym, side, model.tp_atr, model.sl_atr, model.max_bars, prob))
+            out.append(make(code, sym, side, m.tp_atr, m.sl_atr, m.max_bars, prob))
     return out
 
 
 def evaluate_candle(frames: dict[str, pd.DataFrame], t: pd.Timestamp, symbols: list[str],
                     open_positions: set[tuple[str, str]], enabled: set[str],
-                    model: MLModel | None) -> tuple[list[Candidate], list[tuple[str, int, float]]]:
+                    model: MLModel | None, swing: MLModel | None = None,
+                    ) -> tuple[list[Candidate], list[tuple[str, int, float]]]:
     """Live path: `frames` hold closed candles only; coins whose last candle is `t` are evaluated.
-    Returns the candidates and the model's scores (symbol, side, probability)."""
+    Returns the candidates and strategy C's scores (symbol, side, probability)."""
     btc = frames.get("BTCUSDT")
     if btc is None or btc.empty:
         raise ValueError("BTCUSDT candles are required (market regime)")
     rows = {}
-    for sym in set(symbols) | ({s for s in model.symbols} if model else set()):
+    for sym in set(symbols) | model_symbols(model, swing):
         df = frames.get(sym)
         if df is None or df.empty or df["ts"].iloc[-1] != t:
             continue
@@ -124,7 +132,11 @@ def evaluate_candle(frames: dict[str, pd.DataFrame], t: pd.Timestamp, symbols: l
     scores = []
     if MLR.code in enabled and model is not None:
         scores = [(s.symbol, s.side, s.prob) for s in model.score(frames, t)]
-    return select_candidates(t, rows, scores, symbols, open_positions, enabled, model), scores
+    swing_scores = []
+    if MLS.code in enabled and swing is not None:
+        swing_scores = [(s.symbol, s.side, s.prob) for s in swing.score(frames, t)]
+    return select_candidates(t, rows, scores, symbols, open_positions, enabled, model,
+                             swing, swing_scores), scores
 
 
 def regime_snapshot(frames: dict[str, pd.DataFrame]) -> dict[str, dict]:

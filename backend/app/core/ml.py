@@ -85,6 +85,11 @@ def universe_features(frames: dict[str, pd.DataFrame], symbols: list[str]) -> di
     return out
 
 
+def model_symbols(*models: MLModel | None) -> set[str]:
+    """Every coin any of the loaded models scores (their features need these candles)."""
+    return {sym for m in models if m is not None for sym in m.symbols}
+
+
 @dataclass
 class Score:
     symbol: str
@@ -111,11 +116,11 @@ class MLModel:
     @classmethod
     def try_load(cls, path_prefix: str | Path) -> MLModel | None:
         if not str(path_prefix):
-            return None  # no model configured: strategies A and B only
+            return None  # no model configured: that strategy is off
         try:
             return cls(path_prefix)
-        except Exception as exc:  # noqa: BLE001 - engine keeps running A/B without the model
-            log.error("MLR model not loaded from %s: %s", path_prefix, exc)
+        except Exception as exc:  # noqa: BLE001 - engine keeps running without this model
+            log.error("ML model not loaded from %s: %s", path_prefix, exc)
             return None
 
     def score(self, frames: dict[str, pd.DataFrame], t: pd.Timestamp) -> list[Score]:
