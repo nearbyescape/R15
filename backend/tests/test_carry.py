@@ -13,7 +13,7 @@ from .test_risk import guarded, ladder  # noqa: F401 - fixture
 from .test_telegram import STYLE
 
 LIVE = SimpleNamespace(mode="live", auto_paused=False)
-STATES = {"RSR-4H": LIVE, "MLR-4H": LIVE, "RGP-4H": SimpleNamespace(mode="live", auto_paused=True)}
+STATES = {"RSR-4H": LIVE, "RGP-4H": SimpleNamespace(mode="live", auto_paused=True)}
 MORNING = datetime(2026, 10, 19, 4, tzinfo=timezone.utc)                 # 09:30 AM IST: the day's first check
 AT_0130, AT_0530 = MORNING - timedelta(hours=8), MORNING - timedelta(hours=4)
 
@@ -32,7 +32,7 @@ async def test_morning_carry_over(guarded):  # noqa: F811
     async with db.sessions()() as s:
         s.add_all([
             night("RSR-4H:SOLUSDT:a", at=AT_0130),                      # older night setup on SOL
-            night("MLR-4H:SOLUSDT:b", strategy="MLR-4H", model_prob=0.89),  # latest on SOL: carried
+            night("RSR-4H:SOLUSDT:b", strategy="RSR-4H", side=1),  # latest on SOL: carried
             night("RSR-4H:ETHUSDT:c", symbol="ETHUSDT", targets_hit=1,
                   fills=[[AT_0530.isoformat(), 144.05]]),               # reached TP1 overnight
             night("RSR-4H:XRPUSDT:d", symbol="XRPUSDT", status="CLOSED", exit_reason="SL"),
@@ -46,7 +46,7 @@ async def test_morning_carry_over(guarded):  # noqa: F811
         await s.commit()
         assert await carry_candidates(s, session, MORNING + timedelta(hours=4), set()) == []  # not the first check
         cands = await carry_candidates(s, session, MORNING, {"ADAUSDT"})
-        assert sorted(c.uid for c in cands) == ["MLR-4H:SOLUSDT:b", "RGP-4H:LINKUSDT:g", "RSR-4H:DOTUSDT:f"]
+        assert sorted(c.uid for c in cands) == ["RGP-4H:LINKUSDT:g", "RSR-4H:DOTUSDT:f", "RSR-4H:SOLUSDT:b"]
         prices = {"SOLUSDT": 138.0, "DOTUSDT": 145.0, "LINKUSDT": 140.0}
 
         await repo.set_state(s, "publishing", {"paused": True})
@@ -55,9 +55,9 @@ async def test_morning_carry_over(guarded):  # noqa: F811
 
         made = await carry_over(s, settings, MORNING, cands, prices, STATES, svc)
         await s.commit()
-        assert [m.uid for m in made] == ["MLR-4H:SOLUSDT:b:carry"]
+        assert [m.uid for m in made] == ["RSR-4H:SOLUSDT:b:carry"]
         c = made[0]
-        orig = await s.scalar(select(Signal).where(Signal.uid == "MLR-4H:SOLUSDT:b"))
+        orig = await s.scalar(select(Signal).where(Signal.uid == "RSR-4H:SOLUSDT:b"))
         assert (c.carried_from, c.published, c.mode) == (orig.id, True, "live")
         assert (c.entry_at, c.entry_price) == (MORNING, 138.0)
         assert (c.take_profit, c.stop_loss, c.targets, c.expires_at) == (orig.take_profit, orig.stop_loss, orig.targets,

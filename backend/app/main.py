@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse
 
 from . import __version__, db, log
-from .api import admin, public, stream
+from .api import accounts, admin, market, public, stream
 from .config import get_settings
 
 NOINDEX = "noindex, nofollow, noarchive, nosnippet, noimageindex, notranslate"
@@ -56,6 +56,9 @@ def create_app() -> FastAPI:
     app.include_router(public.router)
     app.include_router(stream.router)
     app.include_router(admin.router)
+    app.include_router(accounts.router)
+    app.include_router(accounts.admin_router)
+    app.include_router(market.router)
     return app
 
 

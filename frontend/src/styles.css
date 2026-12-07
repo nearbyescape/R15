@@ -3,34 +3,35 @@
 @tailwind utilities;
 
 /* Design tokens: RGB triplets so Tailwind can apply alpha (bg-surface/60 etc.) */
+/* KorouX trading-terminal palette: deep charcoal panels, orange brand accent, exchange green / red */
 :root,
 [data-theme="dark"] {
-  --bg: 10 13 18;
-  --surface: 16 20 27;
-  --raised: 22 27 36;
-  --line: 33 40 53;
-  --ink: 231 235 242;
-  --muted: 138 148 166;
-  --faint: 92 102 121;
-  --accent: 110 139 255;
-  --long: 46 189 133;
-  --short: 240 97 109;
-  --warn: 245 181 68;
+  --bg: 11 13 17;
+  --surface: 18 21 27;
+  --raised: 26 30 38;
+  --line: 37 42 53;
+  --ink: 234 236 240;
+  --muted: 140 148 162;
+  --faint: 96 104 119;
+  --accent: 255 122 47;
+  --long: 0 192 118;
+  --short: 246 70 93;
+  --warn: 240 185 11;
   color-scheme: dark;
 }
 
 [data-theme="light"] {
-  --bg: 245 246 249;
+  --bg: 244 245 247;
   --surface: 255 255 255;
-  --raised: 248 249 251;
-  --line: 226 230 237;
-  --ink: 15 21 32;
-  --muted: 91 101 119;
-  --faint: 145 154 170;
-  --accent: 66 99 235;
-  --long: 15 157 99;
-  --short: 214 60 75;
-  --warn: 196 128 18;
+  --raised: 247 248 250;
+  --line: 225 228 234;
+  --ink: 17 20 26;
+  --muted: 92 100 116;
+  --faint: 146 153 168;
+  --accent: 240 102 24;
+  --long: 3 166 109;
+  --short: 222 50 73;
+  --warn: 196 140 0;
   color-scheme: light;
 }
 
@@ -44,7 +45,7 @@
 }
 
 @layer components {
-  .card { @apply rounded-xl border border-line bg-surface shadow-card; }
+  .card { @apply rounded-lg border border-line bg-surface; }
   .card-pad { @apply p-4 sm:p-5; }
   .label { @apply text-2xs font-medium uppercase tracking-[0.08em] text-muted; }
   .num { @apply font-mono tabular-nums; }
@@ -54,4 +55,7 @@
   .table-head { @apply border-b border-line text-left text-2xs font-medium uppercase tracking-[0.08em] text-muted; }
   .table-row { @apply border-b border-line/60 transition-colors last:border-0 hover:bg-raised/70; }
   .link { @apply text-accent underline-offset-4 hover:underline; }
+  .tf { @apply rounded px-2 py-1 font-mono text-xs text-muted transition hover:bg-raised hover:text-ink; }
+  .tf-on { @apply bg-raised text-accent; }
+  .panel { @apply border-line bg-surface; }
 }

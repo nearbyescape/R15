@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,50 +23,7 @@ from .serialize import kpis_out, signal_out
 router = APIRouter(prefix="/api/admin")
 
 
-class Login(BaseModel):
-    username: str = Field(max_length=128)
-    password: str = Field(max_length=256)
-    captcha_token: str = Field(max_length=1024)
-    captcha_answer: str = Field(max_length=16)
-
-
-@router.get("/captcha")
-async def captcha(response: Response, settings: Settings = Depends(get_settings)):
-    """The login form's security question (self-hosted; no third-party captcha service)."""
-    response.headers["Cache-Control"] = "no-store"
-    return auth.new_captcha(settings)
-
-
-@router.post("/login", status_code=204)
-async def login(body: Login, request: Request, response: Response, settings: Settings = Depends(get_settings),
-                s: AsyncSession = Depends(get_session)):
-    ip = auth.client_ip(request)
-    auth.check_rate(ip)
-    try:
-        auth.check_captcha(settings, body.captcha_token, body.captcha_answer)
-    except HTTPException:
-        auth.record_failure(ip)
-        await repo.log_event(s, "warning", "admin.captcha_failed", f"wrong or reused security answer from {ip}")
-        await s.commit()
-        raise
-    if not auth.verify_password(settings, body.username, body.password):
-        auth.record_failure(ip)
-        await repo.log_event(s, "warning", "admin.login_failed", f"failed admin login from {ip}")
-        await s.commit()
-        raise HTTPException(401, "invalid credentials")
-    auth.issue(response, settings, body.username)
-    await repo.log_event(s, "info", "admin.login", f"admin signed in from {ip}")
-    await s.commit()
-
-
-@router.post("/logout", status_code=204)
-async def logout(response: Response, settings: Settings = Depends(get_settings)):
-    auth.clear(response, settings)
-
-
-@router.get("/me")
-async def me(user: str = Depends(auth.require_admin)):
-    return {"username": user}
+# sign-in, sign-out and the security question live in accounts.py (/api/auth)
 
 
 @router.get("/overview")

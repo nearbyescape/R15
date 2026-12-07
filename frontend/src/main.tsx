@@ -7,14 +7,16 @@ import { lazy, StrictMode, Suspense, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
-import { SignInScreen } from "./components/Login";
+import { JoinScreen, SignInScreen } from "./components/Login";
 import { ApiError } from "./lib/api";
 import { Card, Empty, Skeleton } from "./components/ui";
 import { LiveProvider } from "./lib/live";
 import { ThemeProvider } from "./lib/theme";
 import { useMeta } from "./lib/queries";
 import { useEffect } from "react";
-import Overview from "./pages/Overview";
+import Trade from "./pages/Trade";
+
+const Overview = lazy(() => import("./pages/Overview"));
 
 const Signals = lazy(() => import("./pages/Signals"));
 const SignalDetail = lazy(() => import("./pages/SignalDetail"));
@@ -33,7 +35,7 @@ const queryClient = new QueryClient({
   },
 });
 
-/** Private site: nothing renders (and no live connection opens) until the admin session is valid.
+/** Private site: nothing renders (and no live connection opens) until a member or the admin signs in.
  *  The overview metadata answers 401 without it; a session that expires falls back here too. */
 function Gate({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
@@ -55,24 +57,28 @@ function NotFound() {
   return (
     <Card>
       <Empty title="Page not found">
-        <Link className="link" to="/">Back to the overview</Link>
+        <Link className="link" to="/">Back to the chart</Link>
       </Empty>
     </Card>
   );
 }
 
+// /join/<token>: the invitation page is reachable without an account
+const join = window.location.pathname.startsWith("/join/") ? decodeURIComponent(window.location.pathname.slice(6)) : null;
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <Gate>
+        {join ? <JoinScreen token={join} /> : <Gate>
           <LiveProvider>
             <BrowserRouter>
               <Title />
               <Layout>
                 <Suspense fallback={<Skeleton className="h-96" />}>
                   <Routes>
-                    <Route path="/" element={<Overview />} />
+                    <Route path="/" element={<Trade />} />
+                    <Route path="/dashboard" element={<Overview />} />
                     <Route path="/signals" element={<Signals />} />
                     <Route path="/signals/:id" element={<SignalDetail />} />
                     <Route path="/performance" element={<Performance />} />
@@ -85,7 +91,7 @@ createRoot(document.getElementById("root")!).render(
               </Layout>
             </BrowserRouter>
           </LiveProvider>
-        </Gate>
+        </Gate>}
       </ThemeProvider>
     </QueryClientProvider>
   </StrictMode>,

@@ -299,7 +299,7 @@ async def test_session_greeting_and_summary(service, monkeypatch):
         await s.commit()
         hello = await svc.session_start_text(s, morning)
         bye = await svc.session_end_text(s, evening)
-    assert hello.startswith("☀️ <b>Good morning, SignalDesk session is open</b>")
+    assert hello.startswith("☀️ <b>Good morning, KorouX session is open</b>")
     assert "Sun, 18 Oct 2026 · 09:00 AM – 11:00 PM IST" in hello
     assert "Signal checks: 09:30 AM · 01:30 PM · 05:30 PM · 09:30 PM" in hello
     assert "BTCUSDT LONG · TP1 ✓ · 50% running, stop at entry" in hello

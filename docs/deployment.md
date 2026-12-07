@@ -25,6 +25,24 @@ dashboard and Telegram, then tracks each one to its target, stop or time limit.
 | `backup` | Daily `pg_dump` of the database into `./backups`, with retention |
 | `caddy` | *optional* (`--profile tls`): automatic HTTPS with Let's Encrypt |
 
+
+## KorouX on koroux.chaliyaboy.com
+
+KorouX is a separate copy of the XP stack and can share a server with it: its Docker project is
+`koroux` (containers `koroux-*`, its own database volume), it lives in **`/opt/koroux`**, and its web
+container listens on **`127.0.0.1:18081`** (XP uses 18080). Point the host nginx site for
+`koroux.chaliyaboy.com` at `127.0.0.1:18081` with the same `/api/stream` (no buffering) block as XP, and
+run certbot for the domain. In `.env`: `APP_NAME=KorouX`, `PUBLIC_BASE_URL=https://koroux.chaliyaboy.com`
+(invitation links use it), `WEB_BIND=127.0.0.1`, `WEB_PORT=18081`, and its own `SECRET_KEY`,
+`POSTGRES_PASSWORD`, `ADMIN_PASSWORD` and Telegram bot / channel.
+
+**Members.** Sign in as the super admin, open *Admin → Members & invitations*, type who the link is for and
+press *Invite*; copy the link (it is shown once) and send it to that person. They choose a username and
+password on `/join/…`; the link is then dead for anyone else. *Disable* signs a member out at once.
+
+**Strategies.** A (Regime Pullback) and B (Sweep Reversal) only: the ML strategy C, its "Setup forming"
+note and the morning carry-over are off (`STRATEGY_MODES=RGP-4H=live,RSR-4H=live`, `CARRY_OVERNIGHT=false`).
+
 ## 1. Server requirements
 
 - Linux with Docker Engine 24+ and the Compose plugin.

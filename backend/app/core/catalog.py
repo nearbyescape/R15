@@ -91,8 +91,9 @@ MLR = StrategySpec(
                "avg_win_pct": 1.34, "avg_loss_pct": 6.62, "tp1_rate": 0.879, "tp2_rate": 0.456, "tp3_rate": 0.305},
 )
 
-STRATEGIES: dict[str, StrategySpec] = {s.code: s for s in (RGP, RSR, MLR)}
-BOOK_BENCHMARK = {"period": "2022-01 → 2026-10", "signals": 6684, "win_rate": 0.887,
-                  "breakeven_win_rate": 0.847, "profit_factor": 1.41, "net_pct": 0.32,
-                  "avg_win_pct": 1.25, "avg_loss_pct": 6.93, "cagr_at_half_pct_risk": 0.175,
-                  "max_dd_at_half_pct_risk": 0.178, "tp1_rate": 0.887, "tp2_rate": 0.450, "tp3_rate": 0.302}
+# KorouX publishes A and B only; MLR (C) stays defined for the research harness but is not run.
+STRATEGIES: dict[str, StrategySpec] = {s.code: s for s in (RGP, RSR)}
+BOOK_BENCHMARK = {"period": "2022-01 → 2026-10", "signals": 2703, "win_rate": 0.898,
+                  "breakeven_win_rate": 0.869, "profit_factor": 1.33, "net_pct": 0.25,
+                  "avg_win_pct": 1.11, "avg_loss_pct": 7.38, "cagr_at_half_pct_risk": 0.040,
+                  "max_dd_at_half_pct_risk": 0.164, "tp1_rate": 0.898, "tp2_rate": 0.434, "tp3_rate": 0.294}

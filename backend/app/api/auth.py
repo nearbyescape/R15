@@ -1,4 +1,5 @@
-"""Admin session: password from ADMIN_PASSWORD, signed JWT in an httpOnly SameSite=Strict cookie.
+"""Sessions: a signed JWT in an httpOnly SameSite=Strict cookie, scope "admin" for the super admin
+(ADMIN_USERNAME / ADMIN_PASSWORD) or "member" for an invited member account (app/api/accounts.py).
 
 Mutating admin requests must also carry `X-Requested-With: SignalDesk` (CSRF defence in depth).
 The login form also answers a small arithmetic question (self-hosted captcha, no third party).
@@ -7,16 +8,21 @@ Failed logins and wrong answers are rate limited per client IP.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import secrets
 import time
 from collections import defaultdict, deque
+from dataclasses import dataclass
 
 import jwt
 from fastapi import Depends, HTTPException, Request, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings, get_settings
+from ..db import get_session
+from ..models import User
 
 COOKIE = "sd_session"
 CSRF_HEADER = "x-requested-with"
@@ -106,10 +112,39 @@ def check_captcha(settings: Settings, token: str, answer: str) -> None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "wrong answer to the security question")
 
 
-def issue(response: Response, settings: Settings, username: str) -> None:
+SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 14, 8, 1
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode(), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, dklen=32)
+    b64 = lambda b: base64.b64encode(b).decode()  # noqa: E731
+    return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${b64(salt)}${b64(digest)}"
+
+
+def check_password(password: str, stored: str) -> bool:
+    try:
+        _, n, r, p, salt, digest = stored.split("$")
+        got = hashlib.scrypt(password.encode(), salt=base64.b64decode(salt), n=int(n), r=int(r), p=int(p), dklen=32)
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(got, base64.b64decode(digest))
+
+
+@dataclass(frozen=True)
+class Principal:
+    username: str
+    role: str            # "admin" (the super admin) | "member"
+    user_id: int | None = None
+
+
+def issue(response: Response, settings: Settings, username: str, scope: str = "admin",
+          user_id: int | None = None) -> None:
     now = int(time.time())
-    token = jwt.encode({"sub": username, "iat": now, "exp": now + settings.session_hours * 3600, "scope": "admin"},
-                       settings.secret_key.get_secret_value(), algorithm="HS256")
+    claims = {"sub": username, "iat": now, "exp": now + settings.session_hours * 3600, "scope": scope}
+    if user_id is not None:
+        claims["uid"] = user_id
+    token = jwt.encode(claims, settings.secret_key.get_secret_value(), algorithm="HS256")
     response.set_cookie(COOKIE, token, max_age=settings.session_hours * 3600, httponly=True,
                         secure=settings.cookie_secure, samesite="strict", path="/api")
 
@@ -118,21 +153,39 @@ def clear(response: Response, settings: Settings) -> None:
     response.delete_cookie(COOKIE, path="/api", secure=settings.cookie_secure, httponly=True, samesite="strict")
 
 
-def require_site_access(request: Request, settings: Settings = Depends(get_settings)) -> str | None:
-    """The dashboard's data and live stream: open when the site is public, the admin session otherwise."""
-    if not settings.site_private:
-        return None
-    return require_admin(request, settings)
-
-
-def require_admin(request: Request, settings: Settings = Depends(get_settings)) -> str:
+def _claims(request: Request, settings: Settings) -> dict:
     token = request.cookies.get(COOKIE)
     if not token:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not signed in")
     try:
-        claims = jwt.decode(token, settings.secret_key.get_secret_value(), algorithms=["HS256"])
+        return jwt.decode(token, settings.secret_key.get_secret_value(), algorithms=["HS256"])
     except jwt.PyJWTError:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "session expired") from None
+
+
+async def require_user(request: Request, settings: Settings = Depends(get_settings),
+                       s: AsyncSession = Depends(get_session)) -> Principal:
+    """The super admin or an active member; a member disabled by the admin is signed out at once."""
+    claims = _claims(request, settings)
+    if claims.get("scope") == "admin":
+        return Principal(claims["sub"], "admin")
+    if claims.get("scope") == "member" and claims.get("uid") is not None:
+        user = await s.get(User, int(claims["uid"]))
+        if user is not None and user.active:
+            return Principal(user.username, "member", user.id)
+    raise HTTPException(status.HTTP_401_UNAUTHORIZED, "session expired")
+
+
+async def require_site_access(request: Request, settings: Settings = Depends(get_settings),
+                              s: AsyncSession = Depends(get_session)) -> Principal | None:
+    """The dashboard's data and live stream: open when the site is public, any signed-in account otherwise."""
+    if not settings.site_private:
+        return None
+    return await require_user(request, settings, s)
+
+
+def require_admin(request: Request, settings: Settings = Depends(get_settings)) -> str:
+    claims = _claims(request, settings)
     if claims.get("scope") != "admin":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
     if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get(CSRF_HEADER) != CSRF_VALUE:

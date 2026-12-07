@@ -24,3 +24,5 @@ export function useLivePrice(symbol: string, fallback: number | null): number | 
   const { data } = usePrices();
   return data?.prices?.[symbol] ?? fallback;
 }
+
+export const useMe = () => useQuery({ queryKey: ["me"], queryFn: api.auth.me, staleTime: 60_000 });

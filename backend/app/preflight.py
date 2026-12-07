@@ -55,8 +55,7 @@ def config_checks(settings: Settings) -> list[Check]:
                else Check(PASS, "MARKET_DATA_SOURCE", settings.market_data_source))
     out.append(Check(PASS, "Search engines", "blocked (noindex)") if not settings.indexing_allowed else
                Check(WARN, "Search engines", "SEARCH_INDEXING=true: the site may be indexed"))
-    out.append(Check(WARN, "APP_NAME", "still the default 'SignalDesk': set your brand") if settings.app_name ==
-               "SignalDesk" else Check(PASS, "APP_NAME", settings.app_name))
+    out.append(Check(PASS, "APP_NAME", settings.app_name))
     live = [c for c, m in settings.modes.items() if m == "live"]
     out.append(Check(PASS if live else WARN, "Strategies live", ", ".join(live) or "none: nothing will publish"))
     ses, now = Session.from_settings(settings), datetime.now(timezone.utc)
@@ -97,6 +96,8 @@ async def database_checks(settings: Settings) -> list[Check]:
 
 
 def model_check(settings: Settings) -> Check:
+    if not settings.model_path:
+        return Check(PASS, "ML model", "not used: strategies A and B only")
     model = MLModel.try_load(settings.model_path)
     if model is None:
         return Check(FAIL, "ML model", f"not found at {settings.model_path}: strategy C (MLR-4H) cannot run")

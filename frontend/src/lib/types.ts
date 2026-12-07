@@ -282,3 +282,42 @@ export interface WatchMeasure {
   watch: number;
   critical: number | null;
 }
+
+export type Timeframe = "15m" | "30m" | "1h" | "4h" | "1d";
+
+export interface Level {
+  price: number;
+  touches: number;
+  last: number; // unix seconds of the latest swing at this level
+}
+
+export interface Levels {
+  symbol: string;
+  timeframes: Record<Timeframe, { price: number | null; support: Level[]; resistance: Level[] }>;
+}
+
+export interface Me {
+  username: string;
+  role: "admin" | "member";
+}
+
+export interface Member {
+  id: number;
+  username: string;
+  role: string;
+  active: boolean;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface Invitation {
+  id: number;
+  note: string;
+  created_at: string;
+  expires_at: string;
+  used_at: string | null;
+  used_by: number | null;
+  revoked_at: string | null;
+  state: "open" | "used" | "revoked" | "expired";
+  url?: string;
+}

@@ -1,13 +1,13 @@
-# SignalDesk — production stack
+# KorouX — production stack
 #   cp .env.example .env   (fill in the secrets)
 #   docker compose up -d --build
 #   docker compose --profile tls up -d --build      # + automatic HTTPS via Caddy (needs DOMAIN)
 # Demo on historical data: see deploy/docker-compose.demo.yml
 
-name: signaldesk
+name: koroux
 
 x-backend: &backend
-  image: signaldesk-backend:${APP_VERSION:-latest}
+  image: koroux-backend:${APP_VERSION:-latest}
   build:
     context: .
     dockerfile: backend/Dockerfile
@@ -70,7 +70,7 @@ services:
       start_period: 10m
 
   web:
-    image: signaldesk-web:${APP_VERSION:-latest}
+    image: koroux-web:${APP_VERSION:-latest}
     build:
       context: .
       dockerfile: frontend/Dockerfile

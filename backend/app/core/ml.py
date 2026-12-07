@@ -110,6 +110,8 @@ class MLModel:
 
     @classmethod
     def try_load(cls, path_prefix: str | Path) -> MLModel | None:
+        if not str(path_prefix):
+            return None  # no model configured: strategies A and B only
         try:
             return cls(path_prefix)
         except Exception as exc:  # noqa: BLE001 - engine keeps running A/B without the model

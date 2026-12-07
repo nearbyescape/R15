@@ -5,13 +5,12 @@ import pandas as pd
 import pytest
 
 from app.core import indicators as ta
-from app.core.catalog import MLR, RGP, RSR
+from app.core.catalog import RGP, RSR
 from app.core.lifecycle import Costs
-from app.core.ml import MLModel, universe_features
 from app.core.replay import replay
 from app.core.rules import btc_trend_for, regime_pullback, sweep_reversal
 
-from .conftest import MODEL, RESEARCH, SYMBOLS, needs_data
+from .conftest import RESEARCH, SYMBOLS, needs_data
 
 pytestmark = needs_data
 
@@ -32,24 +31,6 @@ def test_rule_signals_match_research(frames, research_modules, symbol):
                                   rs.regime_gated_pullback(f, RGP_PARAMS)["side"])
     np.testing.assert_array_equal(sweep_reversal(df, coin_tr, btc_tr),
                                   rs.liquidity_sweep(f, RSR_PARAMS)["side"])
-
-
-def test_ml_features_match_research(frames, research_modules):
-    ours = universe_features(frames, SYMBOLS)
-    theirs = research_modules["meta_label"].load("4h")
-    for s in SYMBOLS:
-        X = theirs[s][1]
-        pd.testing.assert_frame_equal(ours[s][X.columns], X, check_dtype=False)
-
-
-def test_model_scores_match_reference(frames):
-    model = MLModel(MODEL)
-    t = pd.Timestamp("2026-09-26 16:00", tz="UTC")
-    got = {(s.symbol, s.side): s.prob for s in model.score(frames, t)}
-    # reference values printed by research/latest_signals.py for this candle
-    assert got[("BNBUSDT", -1)] == pytest.approx(0.8957, abs=1e-4)
-    assert got[("ETHUSDT", -1)] == pytest.approx(0.8951, abs=1e-4)
-    assert got[("BTCUSDT", -1)] == pytest.approx(0.8855, abs=1e-4)
 
 
 @pytest.mark.parametrize("spec,csv", [(RGP, "A_4h_regime_pullback_trades.csv"),
@@ -88,14 +69,3 @@ def test_targets_keep_the_validated_signals_and_tp1_outcomes(frames, spec):
             assert three.state.exit_reason == "SL" and three.state.exit_at == one.exit_at
         if three.state.targets_hit:
             assert three.result["net"] > 0
-
-
-def test_replay_mlr_quality(frames):
-    """MLR replay with the production model (trained through 2026-10) on its own training
-    window is in-sample, so only sanity-check direction and volume here."""
-    model = MLModel(MODEL)
-    start, end = pd.Timestamp("2026-04-01", tz="UTC"), pd.Timestamp("2026-10-10", tz="UTC")
-    trades = [t for t in replay(frames, SYMBOLS, {MLR.code}, model, start, end) if t.state.closed]
-    assert len(trades) > 50
-    assert np.mean([t.result["net"] > 0 for t in trades]) > 0.8
-    assert all(t.candidate.model_prob >= model.threshold for t in trades)

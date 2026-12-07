@@ -1,14 +1,22 @@
-# SignalDesk: crypto signals on validated 4H strategies
+# KorouX: private crypto signal terminal
 
-A web dashboard and Telegram bot that publish crypto trading signals from three strategies, each
-validated out-of-sample on 2017–2026 Binance data, and track every signal to its result.
+A private, invite-only trading terminal (koroux.chaliyaboy.com) and Telegram bot that publish crypto
+signals from two rule-based 4H strategies, validated out-of-sample on 2017–2026 Binance data, and track
+every signal to its result.
 
 | | Strategy | Out-of-sample (2022 → Oct 2026) |
 |---|---|---|
 | A | **Regime Pullback** `RGP-4H`: RSI(2) washout inside a coin + BTC trend | 1,800 signals · 90.5% win rate · PF 1.30 |
 | B | **Sweep Reversal** `RSR-4H`: failed breakdown/breakout of the 4-day range | 947 signals · 88.3% · PF 1.47 |
-| C | **ML-Ranked** `MLR-4H`: LightGBM, top 5% confidence (live: ~7% since Oct 2026), retrained quarterly | 3,240 signals · 88.7% · PF 1.52 |
-| | **Book A + B + C** | 5,829 signals · 89.1% · PF 1.42 · +0.33% net per signal |
+| | **Published channel (09:00–23:00 IST), live targets and stops** | about 1 signal a day · 88.9% win rate · max fall 13.6% at 0.5% risk |
+
+**The terminal.** The chart fills the screen: drag to move, scroll or pinch to zoom, 15m / 30m / 1H / 4H / 1D
+candles straight from Binance Futures, support and resistance lines for 1D, 4H, 1H, 30m and 15m (swing highs
+and lows merged within 0.6 × ATR), and every active signal's entry, stop and targets on the chart.
+
+**Accounts.** One super admin (`ADMIN_USERNAME` / `ADMIN_PASSWORD`). Members join only with a personal
+invitation link from *Admin → Members & invitations*; each link creates one account and stops working the
+moment that account exists (unused links expire after `INVITE_DAYS`). Disabling a member signs them out at once.
 
 Every signal is published with three targets: **TP1 / TP2 / TP3 at 0.5 / 1.0 / 1.5 × ATR**, closing 50 / 30 / 20%
 of the position, with the stop moved to entry once TP1 fills. Over 2022–26 that kept the win rate (89.3%) and
@@ -25,7 +33,7 @@ pause all new signals at once ([deployment §5](docs/deployment.md#5-strategy-co
 |---|---|
 | [`docs/crypto-signal-strategy-research.md`](docs/crypto-signal-strategy-research.md) | Research report: what was tested, what survived, why |
 | [`docs/deployment.md`](docs/deployment.md) | Docker deployment, Telegram (@BotFather) setup, operations, security |
-| `research/` | Backtesting harness, results, the production ML model |
+| `research/` | Backtesting harness and results (the ML strategy C is researched there but not run) |
 | `backend/` | Python: signal engine, FastAPI API, Telegram bot, PostgreSQL schema (Alembic) |
 | `frontend/` | React + TypeScript dashboard, served by nginx |
 | `docker-compose.yml` | Production stack (db, migrate, api, engine, web, daily backups, optional Caddy TLS) |

@@ -8,7 +8,6 @@ import { clock, pct } from "@/lib/format";
 export const STRATEGY_STYLE: Record<string, { chip: string; dot: string; letter: string; short: string }> = {
   "RGP-4H": { chip: "border-sky-400/30 bg-sky-400/10 text-sky-400", dot: "bg-sky-400", letter: "A", short: "Pullback" },
   "RSR-4H": { chip: "border-violet-400/30 bg-violet-400/10 text-violet-400", dot: "bg-violet-400", letter: "B", short: "Sweep" },
-  "MLR-4H": { chip: "border-fuchsia-400/30 bg-fuchsia-400/10 text-fuchsia-400", dot: "bg-fuchsia-400", letter: "C", short: "ML-Ranked" },
 };
 
 export function StrategyChip({ code, full }: { code: string; full?: boolean }) {
@@ -121,12 +120,29 @@ export function Countdown({ target, serverTime }: { target: string; serverTime: 
   return <span className="num">{left > 0 ? clock(left) : "evaluating…"}</span>;
 }
 
+/** KorouX mark: a K cut by a rising stroke, in the brand orange. */
 export function Logo({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 32" className={className} aria-hidden>
-      <rect width="32" height="32" rx="8" className="fill-raised stroke-line" strokeWidth="1" />
-      <path d="M5 19h5l3-9 5 14 3-8h6" fill="none" className="stroke-accent" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="27" cy="16" r="2.4" className="fill-long" />
+      <defs>
+        <linearGradient id="kx-g" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#ff9a3c" />
+          <stop offset="1" stopColor="#ff5a1f" />
+        </linearGradient>
+      </defs>
+      <rect width="32" height="32" rx="7" fill="url(#kx-g)" />
+      <path d="M10 7.5v17" stroke="#0b0d11" strokeWidth="3.4" strokeLinecap="round" />
+      <path d="M22.5 7.5 13 16.2l9.5 8.3" fill="none" stroke="#0b0d11" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M17.5 20.5 25 12.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" opacity="0.9" />
     </svg>
+  );
+}
+
+/** "KorouX" wordmark next to the mark. */
+export function Wordmark({ className }: { className?: string }) {
+  return (
+    <span className={className}>
+      <span className="font-semibold tracking-tight">Korou</span><span className="font-bold text-accent">X</span>
+    </span>
   );
 }

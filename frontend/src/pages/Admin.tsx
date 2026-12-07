@@ -1,31 +1,13 @@
 import clsx from "clsx";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, LogOut, Pause, Pin, Play, RefreshCw, Send, ShieldCheck } from "lucide-react";
+import { Copy, LogOut, Pause, Pin, Play, RefreshCw, Send, ShieldCheck, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { ago, duration, num, stamp, tz } from "@/lib/format";
-import type { AdminOverview, Mode, WatchMeasure } from "@/lib/types";
+import type { AdminOverview, Invitation, Mode, WatchMeasure } from "@/lib/types";
 import { Badge, Card, CardHeader, Dot, Empty, Select, Skeleton } from "@/components/ui";
 import { StrategyChip } from "@/components/bits";
-import { LoginForm } from "@/components/Login";
-
-function Login() {
-  const qc = useQueryClient();
-  return (
-    <div className="mx-auto max-w-sm py-10">
-      <Card className="card-pad">
-        <div className="mb-5 flex items-center gap-3">
-          <div className="grid h-10 w-10 place-items-center rounded-lg bg-accent/15 text-accent"><KeyRound size={18} /></div>
-          <div>
-            <h1 className="font-semibold">Admin console</h1>
-            <p className="text-xs text-muted">Engine health, strategy modes and Telegram delivery</p>
-          </div>
-        </div>
-        <LoginForm onSignedIn={() => qc.invalidateQueries()} />
-      </Card>
-    </div>
-  );
-}
+import { useMe } from "@/lib/queries";
 
 function Health({ ov }: { ov: AdminOverview }) {
   const e = ov.engine;
@@ -34,7 +16,6 @@ function Health({ ov }: { ov: AdminOverview }) {
     ["Data source", `${e.source ?? "—"}${e.simulated ? " (simulated clock)" : ""} · tracking ${e.fine_interval ?? "—"}`],
     ["Engine clock", e.clock ? `${stamp(e.clock, true)} ${tz()}` : "—"],
     ["Last evaluation", ov.last_eval?.candle ? `${stamp(ov.last_eval.candle)} candle · ${ov.last_eval.skipped ? "skipped" : `${ov.last_eval.signals ?? 0} signal(s)`}` : "—"],
-    ["Model", e.model ? `${e.model} · threshold ${num(e.model_threshold ?? null, 3)}` : "not loaded"],
     ["Uptime", e.uptime_s ? duration(e.uptime_s) : "—"],
     ["Version", e.version ?? "—"],
     ["Search indexing", ov.config.search_indexing ? "allowed" : "blocked (noindex)"],
@@ -231,18 +212,111 @@ function Events({ ov }: { ov: AdminOverview }) {
   );
 }
 
+const INVITE_TONE = { open: "long", used: "neutral", revoked: "short", expired: "warn" } as const;
+
+/** Invite-only membership: one link per person, dead once the account exists. */
+function Members() {
+  const qc = useQueryClient();
+  const invites = useQuery({ queryKey: ["admin", "invitations"], queryFn: api.admin.invitations });
+  const members = useQuery({ queryKey: ["admin", "members"], queryFn: api.admin.members });
+  const [note, setNote] = useState("");
+  const [made, setMade] = useState<(Invitation & { url: string }) | null>(null);
+  const [copied, setCopied] = useState(false);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["admin"] });
+  const create = useMutation({
+    mutationFn: () => api.admin.invite(note),
+    onSuccess: (inv) => {
+      setMade(inv);
+      setCopied(false);
+      setNote("");
+      refresh();
+    },
+  });
+  const revoke = useMutation({ mutationFn: (id: number) => api.admin.revokeInvite(id), onSuccess: refresh });
+  const toggle = useMutation({ mutationFn: (m: { id: number; active: boolean }) => api.admin.setMember(m.id, m.active), onSuccess: refresh });
+  const copy = async () => {
+    if (!made) return;
+    try {
+      await navigator.clipboard.writeText(made.url);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <Card>
+      <CardHeader title="Members & invitations" hint="New members join only with a personal invitation link. Each link creates one account, then stops working. Unused links expire after 7 days." />
+      <div className="grid gap-6 p-4 sm:p-5 lg:grid-cols-2">
+        <div>
+          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
+            <input className="input" placeholder="Who is it for? (e.g. Rahul, Telegram @rahul)" value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} />
+            <button className="btn btn-primary shrink-0" disabled={create.isPending}><UserPlus size={14} /> Invite</button>
+          </form>
+          {create.error && <p className="mt-2 text-xs text-short">{(create.error as ApiError).message}</p>}
+          {made && (
+            <div className="mt-3 rounded-md border border-accent/40 bg-accent/10 p-3 text-xs">
+              <div className="font-medium text-ink">Invitation for {made.note || "a new member"} — copy it now, it is shown only once</div>
+              <div className="mt-2 flex items-center gap-2">
+                <code className="num min-w-0 flex-1 truncate rounded bg-raised px-2 py-1.5">{made.url}</code>
+                <button type="button" className="btn shrink-0 px-2" onClick={copy}><Copy size={13} /> {copied ? "Copied" : "Copy"}</button>
+              </div>
+            </div>
+          )}
+          <div className="mt-4 max-h-72 overflow-y-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="table-head"><th className="py-2 pr-2">For</th><th className="pr-2">Created</th><th className="pr-2">Status</th><th /></tr></thead>
+              <tbody>
+                {(invites.data ?? []).map((i) => (
+                  <tr key={i.id} className="table-row">
+                    <td className="py-2 pr-2">{i.note || <span className="text-faint">—</span>}</td>
+                    <td className="num pr-2 text-xs text-muted">{stamp(i.created_at)}</td>
+                    <td className="pr-2"><Badge tone={INVITE_TONE[i.state]}>{i.state}</Badge></td>
+                    <td className="text-right">{i.state === "open" && <button className="text-xs text-short hover:underline" onClick={() => revoke.mutate(i.id)}>Revoke</button>}</td>
+                  </tr>
+                ))}
+                {!invites.data?.length && <tr><td colSpan={4} className="py-4 text-xs text-faint">No invitations yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <div className="label mb-2">Members · {(members.data ?? []).filter((m) => m.active).length} active</div>
+          <div className="max-h-96 overflow-y-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="table-head"><th className="py-2 pr-2">Username</th><th className="pr-2">Joined</th><th className="pr-2">Last sign-in</th><th /></tr></thead>
+              <tbody>
+                {(members.data ?? []).map((m) => (
+                  <tr key={m.id} className={clsx("table-row", !m.active && "opacity-60")}>
+                    <td className="py-2 pr-2 font-medium">{m.username}</td>
+                    <td className="num pr-2 text-xs text-muted">{stamp(m.created_at)}</td>
+                    <td className="num pr-2 text-xs text-muted">{m.last_login_at ? stamp(m.last_login_at) : "—"}</td>
+                    <td className="text-right">
+                      <button className={clsx("text-xs hover:underline", m.active ? "text-short" : "text-long")} onClick={() => toggle.mutate({ id: m.id, active: !m.active })}>
+                        {m.active ? "Disable" : "Enable"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {!members.data?.length && <tr><td colSpan={4} className="py-4 text-xs text-faint">No members yet. Send an invitation to add the first one.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-2xs text-faint">A disabled member is signed out at once and cannot sign in until enabled again.</p>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 export default function Admin() {
   const qc = useQueryClient();
-  const me = useQuery({ queryKey: ["admin", "me"], queryFn: api.admin.me, retry: false });
-  const ov = useQuery({ queryKey: ["admin", "overview"], queryFn: api.admin.overview, enabled: me.isSuccess, refetchInterval: 15_000 });
-  const logout = useMutation({ mutationFn: api.admin.logout, onSuccess: () => qc.resetQueries() });
+  const me = useMe();
+  const isAdmin = me.data?.role === "admin";
+  const ov = useQuery({ queryKey: ["admin", "overview"], queryFn: api.admin.overview, enabled: isAdmin, refetchInterval: 15_000 });
+  const logout = useMutation({ mutationFn: api.auth.logout, onSuccess: () => qc.resetQueries() });
 
   if (me.isLoading) return <Skeleton className="mx-auto h-64 max-w-sm" />;
-  if (me.error) {
-    const status = (me.error as ApiError).status;
-    if (status === 401) return <Login />;
-    return <Card><Empty title="Admin unavailable">{(me.error as Error).message}</Empty></Card>;
-  }
+  if (!isAdmin) return <Card><Empty title="Admin only">The admin console is for the KorouX super admin.</Empty></Card>;
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -250,7 +324,7 @@ export default function Admin() {
           <ShieldCheck className="text-accent" size={22} />
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Admin console</h1>
-            <p className="text-sm text-muted">Signed in as {me.data?.username}</p>
+            <p className="text-sm text-muted">Signed in as {me.data?.username} · super admin</p>
           </div>
         </div>
         <div className="flex gap-2">
@@ -258,6 +332,7 @@ export default function Admin() {
           <button className="btn" onClick={() => logout.mutate()}><LogOut size={14} /> Sign out</button>
         </div>
       </div>
+      <Members />
       {!ov.data ? <Skeleton className="h-96" /> : (
         <>
           <div className="grid gap-6 lg:grid-cols-2">

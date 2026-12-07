@@ -1,4 +1,4 @@
-import type { AdminOverview, Candle, Equity, Meta, MonthRow, Page, Prices, RegimeItem, Signal, Stats } from "./types";
+import type { AdminOverview, Candle, Equity, Invitation, Levels, Me, Member, Meta, MonthRow, Page, Prices, RegimeItem, Signal, Stats, Timeframe } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -69,16 +69,30 @@ export const api = {
   regime: () => request<{ items: Record<string, RegimeItem> }>("/regime"),
   prices: () => request<Prices>("/prices"),
   candles: (symbol: string, limit = 300, end?: string) => request<Candle[]>("/candles", { query: { symbol, limit, end } }),
+  klines: (symbol: string, interval: Timeframe, limit = 500) => request<Candle[]>("/klines", { query: { symbol, interval, limit } }),
+  levels: (symbol: string) => request<Levels>("/levels", { query: { symbol } }),
 
-  admin: {
-    captcha: () => request<{ question: string; token: string; expires_in: number }>("/admin/captcha"),
+  auth: {
+    captcha: () => request<{ question: string; token: string; expires_in: number }>("/auth/captcha"),
     login: (username: string, password: string, captcha_token: string, captcha_answer: string) =>
-      request<void>("/admin/login", {
+      request<void>("/auth/login", {
         method: "POST",
         body: JSON.stringify({ username, password, captcha_token, captcha_answer }),
       }),
-    logout: () => request<void>("/admin/logout", { method: "POST" }),
-    me: () => request<{ username: string }>("/admin/me"),
+    logout: () => request<void>("/auth/logout", { method: "POST" }),
+    me: () => request<Me>("/auth/me"),
+    invite: (token: string) => request<{ valid: boolean; expires_at: string | null }>(`/auth/invite/${encodeURIComponent(token)}`),
+    join: (body: { token: string; username: string; password: string; captcha_token: string; captcha_answer: string }) =>
+      request<{ username: string }>("/auth/join", { method: "POST", body: JSON.stringify(body) }),
+  },
+
+  admin: {
+    invitations: () => request<Invitation[]>("/admin/invitations"),
+    invite: (note: string) => request<Invitation & { url: string }>("/admin/invitations", { method: "POST", body: JSON.stringify({ note }) }),
+    revokeInvite: (id: number) => request<void>(`/admin/invitations/${id}`, { method: "DELETE" }),
+    members: () => request<Member[]>("/admin/users"),
+    setMember: (id: number, active: boolean) =>
+      request<Member>(`/admin/users/${id}`, { method: "PUT", body: JSON.stringify({ active }) }),
     overview: () => request<AdminOverview>("/admin/overview"),
     setStrategy: (code: string, body: { mode?: string; resume?: boolean }) =>
       request<{ code: string; mode: string; auto_paused: boolean }>(`/admin/strategies/${code}`, {

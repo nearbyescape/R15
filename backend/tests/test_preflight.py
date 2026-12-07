@@ -27,7 +27,7 @@ def test_config_checks():
                                                    secret_key="change-me", admin_password=None)))
     assert bad["SECRET_KEY"].status == "FAIL" and bad["ADMIN_PASSWORD"].status == "FAIL"
     assert bad["MARKET_DATA_SOURCE"].status == "FAIL" and bad["ENVIRONMENT"].status == "WARN"
-    assert bad["PUBLIC_BASE_URL"].status == "WARN" and bad["APP_NAME"].status == "WARN"
+    assert bad["PUBLIC_BASE_URL"].status == "WARN" and bad["APP_NAME"].detail == "KorouX"
     good = preflight.config_checks(Settings(**GOOD))
     assert {c.status for c in good} == {"PASS"}, [c for c in good if c.status != "PASS"]
     assert "09:30 AM · 01:30 PM · 05:30 PM · 09:30 PM" in by_name(good)["Session"].detail

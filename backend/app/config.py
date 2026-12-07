@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
 
     # --- product ----------------------------------------------------------------------------
-    app_name: str = "SignalDesk"
+    app_name: str = "KorouX"
     environment: Literal["production", "staging", "development", "test"] = "production"
     public_base_url: str = "http://localhost:8080"
     log_level: str = "INFO"
@@ -45,8 +45,8 @@ class Settings(BaseSettings):
     replay_speed: float = 600.0  # simulated seconds per real second (600 => one 4h candle / 24 s)
 
     # --- strategies -------------------------------------------------------------------------
-    model_path: str = "/app/models/mlr_4h_tp0.5_sl3.0_b24"
-    strategy_modes: str = "RGP-4H=live,RSR-4H=live,MLR-4H=live"  # live | shadow | off
+    model_path: str = ""  # strategy C (ML) is not used in KorouX
+    strategy_modes: str = "RGP-4H=live,RSR-4H=live"  # live | shadow | off
     default_risk_pct: float = 0.5
     cost_entry: float = 0.0007   # taker fee + slippage
     cost_tp: float = 0.0002      # maker fee (take-profit is a resting limit order)
@@ -60,12 +60,12 @@ class Settings(BaseSettings):
     # --- risk guard (warnings and member guidance; never changes which signals publish) -----
     max_open_risk_pct: float = 5.0         # member rule: total risk across signals still before TP1
     risk_note_signals: int = 10            # signal post notes high open risk from this many before TP1
-    watch_drawdown_pct: float = 8.0        # admin alert: published book this far below its peak
-    watch_drawdown_critical_pct: float = 17.2  # the worst in 2022-2026 testing
+    watch_drawdown_pct: float = 6.0        # admin alert: published book this far below its peak
+    watch_drawdown_critical_pct: float = 13.6  # the worst in 2022-2026 testing (A + B)
     watch_win_rate_window: int = 30
     watch_win_rate: float = 0.70           # admin alert: a strategy's last 30 signals below this
     watch_win_rate_critical: float = 0.55  # below the worst 30-signal stretch in testing (57%)
-    watch_same_direction: int = 14         # admin alert: this many before TP1 in one direction
+    watch_same_direction: int = 10         # admin alert: this many before TP1 in one direction
 
     # --- telegram (BotFather) ---------------------------------------------------------------
     telegram_bot_token: SecretStr | None = None
@@ -73,9 +73,6 @@ class Settings(BaseSettings):
     telegram_channel_url: str | None = None     # public invite link shown on the website
     telegram_dm_enabled: bool = False           # also deliver signals to users who /start the bot
     telegram_session_messages: bool = True      # greeting at session start, summary at session end
-    # "Setup forming" note when the AI model is within watch_score_margin of a signal at an early check
-    telegram_watch_messages: bool = True
-    watch_score_margin: float = 0.005
     telegram_api_base: str = "https://api.telegram.org"
     # private chat ids (comma-separated) that receive ops alerts and may use /status; send /id to the bot
     telegram_admin_chat_ids: str = ""
@@ -90,13 +87,14 @@ class Settings(BaseSettings):
     overnight_updates: Literal["silent", "loud"] = "silent"
     # Morning carry-over: at the session's first check, night setups still before TP1 are posted with
     # their original targets and stop, entered at the morning price (app/engine/carry.py)
-    carry_overnight: bool = True
+    carry_overnight: bool = False
 
     # --- security ---------------------------------------------------------------------------
     admin_username: str = "admin"
     admin_password: SecretStr | None = None
     secret_key: SecretStr = SecretStr("change-me")
     session_hours: int = 12
+    invite_days: int = 7               # an invitation link expires after this many days if unused
     cookie_secure: bool = True
     # false (default) | deindex | true — mirrors the nginx policy; anything but "true" adds noindex
     search_indexing: Literal["false", "deindex", "true"] = "false"
