@@ -16,6 +16,7 @@ function Health({ ov }: { ov: AdminOverview }) {
     ["Data source", `${e.source ?? "—"}${e.simulated ? " (simulated clock)" : ""} · tracking ${e.fine_interval ?? "—"}`],
     ["Engine clock", e.clock ? `${stamp(e.clock, true)} ${tz()}` : "—"],
     ["Last evaluation", ov.last_eval?.candle ? `${stamp(ov.last_eval.candle)} candle · ${ov.last_eval.skipped ? "skipped" : `${ov.last_eval.signals ?? 0} signal(s)`}` : "—"],
+    ["Model", e.model ? `${e.model} · threshold ${num(e.model_threshold ?? null, 3)}` : "not loaded"],
     ["Uptime", e.uptime_s ? duration(e.uptime_s) : "—"],
     ["Version", e.version ?? "—"],
     ["Search indexing", ov.config.search_indexing ? "allowed" : "blocked (noindex)"],

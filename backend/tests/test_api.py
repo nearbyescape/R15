@@ -45,7 +45,7 @@ async def client(tmp_path, monkeypatch):
     db.configure(get_settings().database_url)
     await db.create_all()
     async with db.sessions()() as s:
-        for code in ("RGP-4H", "RSR-4H"):
+        for code in ("RGP-4H", "RSR-4H", "MLR-4H"):
             s.add(StrategyState(code=code, mode="live", auto_paused=False))
         s.add(make_signal(1))
         s.add(make_signal(2, uid="RSR-4H:ETHUSDT:2", strategy="RSR-4H", symbol="ETHUSDT", side=-1,
@@ -75,7 +75,7 @@ async def test_meta_and_noindex(client):
     r = await client.get("/api/meta")
     assert r.status_code == 200
     body = r.json()
-    assert [s["code"] for s in body["strategies"]] == ["RGP-4H", "RSR-4H"]
+    assert [s["code"] for s in body["strategies"]] == ["RGP-4H", "RSR-4H", "MLR-4H"]
     assert body["engine"]["alive"] is True
     ses = body["session"]
     assert (ses["tz_abbr"], ses["start"], ses["end"]) == ("IST", "09:00", "23:00")
@@ -119,7 +119,7 @@ async def test_admin_flow(client):
     assert ok.status_code == 204 and "sd_session" in ok.headers["set-cookie"]
     assert "httponly" in ok.headers["set-cookie"].lower()
     ov = (await client.get("/api/admin/overview")).json()
-    assert {s["code"] for s in ov["strategies"]} == {"RGP-4H", "RSR-4H"}
+    assert {s["code"] for s in ov["strategies"]} == {"RGP-4H", "RSR-4H", "MLR-4H"}
     no_csrf = await client.put("/api/admin/strategies/RSR-4H", json={"mode": "shadow"})
     assert no_csrf.status_code == 403
     upd = await client.put("/api/admin/strategies/RSR-4H", json={"mode": "shadow"},

@@ -1,14 +1,19 @@
 # KorouX: private crypto signal terminal
 
 A private, invite-only trading terminal (koroux.chaliyaboy.com) and Telegram bot that publish crypto
-signals from two rule-based 4H strategies, validated out-of-sample on 2017–2026 Binance data, and track
-every signal to its result.
+signals from three 4H strategies (two rule-based, one machine-learning), validated out-of-sample on
+2017–2026 Binance data, and track every signal to its result.
 
 | | Strategy | Out-of-sample (2022 → Oct 2026) |
 |---|---|---|
 | A | **Regime Pullback** `RGP-4H`: RSI(2) washout inside a coin + BTC trend | 1,800 signals · 90.5% win rate · PF 1.30 |
 | B | **Sweep Reversal** `RSR-4H`: failed breakdown/breakout of the 4-day range | 947 signals · 88.3% · PF 1.47 |
-| | **Published channel (09:00–23:00 IST), live targets and stops** | about 1 signal a day · 88.9% win rate · max fall 13.6% at 0.5% risk |
+| C | **ML-Ranked** `MLR-4H`: LightGBM, top ~7% confidence (threshold 0.881), retrained quarterly | 4,168 signals · 87.9% · PF 1.47 |
+| | **Published channel (09:00–23:00 IST), live targets and stops** | about 2.4 signals a day · 88.7% win rate · PF 1.43 · +71% at 0.5% risk · max fall 10.7% |
+
+Without C, A and B alone published about 1 signal a day and grew only +3.8% over 2022–26; tighter stops with
+1:2 targets, a gold strategy, 1:2 trend strategies and a shorter coin list were all tested and did not help
+(`research/results/trend_rr2.txt`).
 
 **The terminal.** The chart fills the screen: drag to move, scroll or pinch to zoom, 15m / 30m / 1H / 4H / 1D
 candles straight from Binance Futures, support and resistance lines for 1D, 4H, 1H, 30m and 15m (swing highs
@@ -33,7 +38,7 @@ pause all new signals at once ([deployment §5](docs/deployment.md#5-strategy-co
 |---|---|
 | [`docs/crypto-signal-strategy-research.md`](docs/crypto-signal-strategy-research.md) | Research report: what was tested, what survived, why |
 | [`docs/deployment.md`](docs/deployment.md) | Docker deployment, Telegram (@BotFather) setup, operations, security |
-| `research/` | Backtesting harness and results (the ML strategy C is researched there but not run) |
+| `research/` | Backtesting harness, results, the production ML model |
 | `backend/` | Python: signal engine, FastAPI API, Telegram bot, PostgreSQL schema (Alembic) |
 | `frontend/` | React + TypeScript dashboard, served by nginx |
 | `docker-compose.yml` | Production stack (db, migrate, api, engine, web, daily backups, optional Caddy TLS) |

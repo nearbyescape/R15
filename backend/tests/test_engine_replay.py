@@ -9,13 +9,14 @@ from sqlalchemy import select
 from app import db
 from app.config import Settings
 from app.core.catalog import STRATEGIES
+from app.core.ml import MLModel
 from app.core.replay import replay
 from app.engine.clock import Clock
 from app.engine.runner import Engine
 from app.market.replay import ReplayMarketData
 from app.models import Signal
 
-from .conftest import DATA, SYMBOLS, needs_data
+from .conftest import DATA, MODEL, SYMBOLS, needs_data
 
 pytestmark = needs_data
 
@@ -42,7 +43,7 @@ async def test_engine_matches_replay(tmp_path, frames):
     start = pd.Timestamp("2026-07-01", tz="UTC")
     end = pd.Timestamp("2026-07-25", tz="UTC")  # ~140 candles: the engine takes ~1.5 s per candle
     clock = ManualClock(start.to_pydatetime() + timedelta(seconds=5))
-    model = None  # strategies A and B only
+    model = MLModel(MODEL)
     market = ReplayMarketData(DATA, clock, SYMBOLS)
     engine = Engine(settings, market, clock, model, None)
     await engine.bootstrap()

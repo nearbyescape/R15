@@ -8,6 +8,7 @@ import { clock, pct } from "@/lib/format";
 export const STRATEGY_STYLE: Record<string, { chip: string; dot: string; letter: string; short: string }> = {
   "RGP-4H": { chip: "border-sky-400/30 bg-sky-400/10 text-sky-400", dot: "bg-sky-400", letter: "A", short: "Pullback" },
   "RSR-4H": { chip: "border-violet-400/30 bg-violet-400/10 text-violet-400", dot: "bg-violet-400", letter: "B", short: "Sweep" },
+  "MLR-4H": { chip: "border-fuchsia-400/30 bg-fuchsia-400/10 text-fuchsia-400", dot: "bg-fuchsia-400", letter: "C", short: "ML-Ranked" },
 };
 
 export function StrategyChip({ code, full }: { code: string; full?: boolean }) {

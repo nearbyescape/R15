@@ -40,8 +40,8 @@ run certbot for the domain. In `.env`: `APP_NAME=KorouX`, `PUBLIC_BASE_URL=https
 press *Invite*; copy the link (it is shown once) and send it to that person. They choose a username and
 password on `/join/…`; the link is then dead for anyone else. *Disable* signs a member out at once.
 
-**Strategies.** A (Regime Pullback) and B (Sweep Reversal) only: the ML strategy C, its "Setup forming"
-note and the morning carry-over are off (`STRATEGY_MODES=RGP-4H=live,RSR-4H=live`, `CARRY_OVERNIGHT=false`).
+**Strategies.** A (Regime Pullback), B (Sweep Reversal) and C (ML-Ranked, threshold 0.881) with its
+"Setup forming" note, as on XP; the morning carry-over is off (`CARRY_OVERNIGHT=false`).
 
 ## 1. Server requirements
 
