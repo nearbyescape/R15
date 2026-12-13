@@ -41,7 +41,9 @@ press *Invite*; copy the link (it is shown once) and send it to that person. The
 password on `/join/…`; the link is then dead for anyone else. *Disable* signs a member out at once.
 
 **Strategies.** A (Regime Pullback), B (Sweep Reversal) and C (ML-Ranked, threshold 0.881) with its
-"Setup forming" note, as on XP; the morning carry-over is off (`CARRY_OVERNIGHT=false`).
+"Setup forming" note, as on XP, plus D (ML Swing: confirmed by C, trailing stop, at most 3 open per
+direction; its model is baked into the image as `SWING_MODEL_PATH`). The morning carry-over is off
+(`CARRY_OVERNIGHT=false`). The first start applies migration 0007 (trailing-stop column) by itself.
 
 ## 1. Server requirements
 
