@@ -45,15 +45,10 @@ MARKET_DOWN_ALERT_SECONDS = 300
 ALIVE_FILE = "/tmp/engine.alive"  # touched by the heartbeat; read by the container healthcheck
 
 
-STOP_STEP_R = 0.5  # announce a trailed stop when it has moved this far (in R) since the last announcement
-
-
 def stop_move_due(st) -> bool:
-    """First trailed stop, or the stop moved STOP_STEP_R or more since the members were last told."""
-    if st.trail.sent is None:
-        return True
-    risk = abs(st.entry_price - st.initial_stop)
-    return risk > 0 and st.side * (st.stop_loss - st.trail.sent) >= STOP_STEP_R * risk
+    """The trailed stop differs from the last one posted to members. The trail moves in steps of 0.5R
+    (core/lifecycle.py), so every move is posted and members always hold the recorded stop."""
+    return st.trail.sent is None or st.stop_loss != st.trail.sent
 
 
 class Engine:

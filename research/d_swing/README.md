@@ -9,5 +9,5 @@ Paths to the author's scratch folder at the top of each script need adjusting.
 - `verify_d2.py`: the chosen D (trailing stop + C agrees + max 3 per direction) on 1H candles with the live
   lifecycle (`backend/app/core/lifecycle.py`), alone and in the A+B+C+D channel.
 
-Result (published hours 2022-01 → 2026-12, 0.5% risk): D alone 568 signals, 50.7% win, +132R, max fall 11.4%;
-A+B+C+D +214% with a max fall of 17.7% (A+B+C: +66%, 8.5%; previous fixed 1:1.5 D: +162%, 25.4%).
+Result (published hours 2022-01 → 2026-12, 0.5% risk, trail in 0.5R steps = `verify_d2.py 0.5`): D alone 554 signals,
+51.1% win, +120R, max fall 11.7%; A+B+C+D +197% with a max fall of 17.9% (A+B+C: +66%, 8.5%; previous fixed 1:1.5 D: +162%, 25.4%).

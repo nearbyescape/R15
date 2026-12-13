@@ -54,10 +54,19 @@ async def test_klines_and_levels_api(client):  # noqa: F811
         n = len(calls)
         await client.get("/api/klines", params={"symbol": "BTCUSDT", "interval": "1h", "limit": 100})
         assert len(calls) == n  # cached
+        for limit in (10, 57, 333, 1000):  # any limit is served from the same cached fetch
+            q = {"symbol": "BTCUSDT", "interval": "1h", "limit": limit}
+            rows = (await client.get("/api/klines", params=q)).json()
+            assert len(rows) == limit
+        assert len(calls) == n
+        too_many = {"symbol": "BTCUSDT", "interval": "1h", "limit": 5000}
+        assert (await client.get("/api/klines", params=too_many)).status_code == 422
+        lv_calls = len(calls)
         assert (await client.get("/api/klines", params={"symbol": "BTCUSDT", "interval": "2h"})).status_code == 422
         assert (await client.get("/api/klines", params={"symbol": "XYZUSDT", "interval": "1h"})).status_code == 404
         lv = (await client.get("/api/levels", params={"symbol": "BTCUSDT"})).json()
         assert list(lv["timeframes"]) == ["1d", "4h", "1h", "30m", "15m"]
         assert all({"price", "support", "resistance"} <= set(v) for v in lv["timeframes"].values())
+        assert len(calls) == lv_calls  # levels reuse the cached candles of every timeframe
     finally:
         market_api.set_market(None)

@@ -8,6 +8,7 @@ import type { AdminOverview, Invitation, Mode, WatchMeasure } from "@/lib/types"
 import { Badge, Card, CardHeader, Dot, Empty, Select, Skeleton } from "@/components/ui";
 import { StrategyChip } from "@/components/bits";
 import { useMe } from "@/lib/queries";
+import { LoginForm } from "@/components/Login";
 
 function Health({ ov }: { ov: AdminOverview }) {
   const e = ov.engine;
@@ -317,6 +318,15 @@ export default function Admin() {
   const logout = useMutation({ mutationFn: api.auth.logout, onSuccess: () => qc.resetQueries() });
 
   if (me.isLoading) return <Skeleton className="mx-auto h-64 max-w-sm" />;
+  if (!me.data) {
+    // not signed in (e.g. on a public site, where the sign-in screen is never forced): sign in here
+    return (
+      <Card className="mx-auto max-w-sm p-6">
+        <h1 className="mb-4 font-semibold">Admin sign in</h1>
+        <LoginForm onSignedIn={() => qc.invalidateQueries()} />
+      </Card>
+    );
+  }
   if (!isAdmin) return <Card><Empty title="Admin only">The admin console is for the KorouX super admin.</Empty></Card>;
   return (
     <div className="space-y-6">

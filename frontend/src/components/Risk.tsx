@@ -3,9 +3,15 @@ import { ShieldCheck, ShieldAlert } from "lucide-react";
 import { num } from "@/lib/format";
 import type { Meta, Signal } from "@/lib/types";
 
-/** Open signals still before TP1: their stop can still lose. After TP1 the stop sits at entry. */
+/** Open signals whose stop can still lose: before TP1 (after TP1 the stop sits at entry) and, for a
+ *  trailing stop (D), until the stop has moved past the entry. Mirrors backend core/risk.py at_risk. */
+function stopPastEntry(s: Signal) {
+  if (s.stop_current == null) return false;
+  return (s.side === "LONG" ? 1 : -1) * (s.stop_current - s.entry_price) >= 0;
+}
+
 export function exposureOf(rows: Signal[]) {
-  const risky = rows.filter((s) => s.status === "ACTIVE" && (!s.targets_hit || !s.breakeven));
+  const risky = rows.filter((s) => s.status === "ACTIVE" && !stopPastEntry(s) && (!s.targets_hit || !s.breakeven));
   const long = risky.filter((s) => s.side === "LONG").length;
   return { open: rows.filter((s) => s.status === "ACTIVE").length, atRisk: risky.length, long, short: risky.length - long };
 }

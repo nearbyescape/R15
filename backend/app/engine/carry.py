@@ -20,6 +20,8 @@ from datetime import datetime
 from sqlalchemy import select
 
 from ..config import Settings
+from ..core.catalog import STRATEGIES
+from ..core.replay import trail_for
 from ..core.risk import exposure
 from ..core.session import Session
 from ..models import Signal
@@ -39,6 +41,21 @@ async def carry_candidates(s, session: Session, close_t: datetime, new_coins: se
     latest = {r.symbol: r for r in rows}  # the latest night setup per coin
     return [r for sym, r in latest.items() if sym not in new_coins]
 
+
+
+def _trail(row: Signal, entry: float) -> dict | None:
+    """A trailing-stop strategy (D) keeps its trail, measured from the morning entry and the original stop."""
+    if not row.trail:
+        return None
+    t = trail_for(STRATEGIES[row.strategy], row.side, entry, row.atr)
+    if t is None:
+        return None
+    risk = abs(entry - row.stop_loss)  # the carried signal keeps the night stop: 1R is measured from it
+    p = STRATEGIES[row.strategy].params
+    t.trigger = entry + row.side * p["trail_after_r"] * risk
+    t.lock = entry + row.side * p["trail_lock_r"] * risk
+    t.step = p["trail_step_r"] * risk
+    return t.as_dict()
 
 async def carry_over(s, settings: Settings, close_t: datetime, night: list[Signal], prices: dict[str, float],
                      states: dict, telegram) -> list[Signal]:
@@ -64,7 +81,7 @@ async def carry_over(s, settings: Settings, close_t: datetime, night: list[Signa
             stop_current=row.stop_loss, fills=[], targets_hit=0, atr=row.atr, tp_atr=row.tp_atr,
             sl_atr=row.sl_atr, max_bars=row.max_bars, regime_coin=row.regime_coin, regime_btc=row.regime_btc,
             model_prob=row.model_prob, model_version=row.model_version, mode="live", published=True,
-            status="ACTIVE", last_price=entry, mfe=0.0, mae=0.0, carried_from=row.id)
+            status="ACTIVE", last_price=entry, mfe=0.0, mae=0.0, carried_from=row.id, trail=_trail(row, entry))
         s.add(sig)
         await s.flush()
         sig.risk_at_entry = exposure(await repo.open_signals(s, published_only=True),

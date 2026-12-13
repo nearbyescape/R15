@@ -147,3 +147,12 @@ def test_report(capsys):
     code = preflight.report([preflight.Check("PASS", "A", "fine"), preflight.Check("WARN", "Bb", "hmm")])
     assert code == 0 and "READY: 1 passed, 1 warning(s), 0 failure(s)" in capsys.readouterr().out
     assert preflight.report([preflight.Check("FAIL", "C", "broken")]) == 1
+
+
+
+def test_swing_model_needs_the_c_model():
+    swing = str(MODEL).replace("tp0.5_sl3.0_b24", "tp3.0_sl2.0_b48")
+    assert preflight.swing_check(Settings(**{**GOOD, "swing_model_path": swing})).status == "PASS"
+    no_c = preflight.swing_check(Settings(**{**GOOD, "swing_model_path": swing, "model_path": ""}))
+    assert no_c.status == "FAIL" and "needs strategy C's model" in no_c.detail
+    assert preflight.swing_check(Settings(**{**GOOD, "swing_model_path": "", "model_path": ""})).status == "PASS"

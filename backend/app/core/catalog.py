@@ -104,7 +104,7 @@ MLS = StrategySpec(
     # c_agree: strategy C's model must score the same direction at least this high (the median C score
     # of D's candidates in 2022-23); max_same_direction: open D signals in one direction
     params={"max_per_candle": 5, "c_agree": 0.8628, "max_same_direction": 3,
-            "trail_after_r": 1.0, "trail_lock_r": 0.1, "trail_atr": 2.0},
+            "trail_after_r": 1.0, "trail_lock_r": 0.1, "trail_atr": 2.0, "trail_step_r": 0.5},
     targets_atr=(12.0,), target_sizes=(1.0,), breakeven=False,
     basis="LightGBM swing model, confirmed by the C model · trailing stop · completed 4H candle",
     summary=("A second LightGBM model, trained for swings (3 ATR in favour before 2 ATR against), "
@@ -115,13 +115,13 @@ MLS = StrategySpec(
            "and the C model's score for the same direction >= 0.863\n"
            "best 5 per candle · at most 3 open D signals in one direction\n"
            "SL 2.0 x ATR(14) = 1R · after a 4H close at +1R: stop to entry + 0.1R,\n"
-           "then trailed 2 ATR behind the best 4H close (never moved back)\n"
+           "then trailed 2 ATR behind the best 4H close, in steps of 0.5R (never moved back)\n"
            "stretch target 6R · time stop 48 candles (8 days)"),
-    benchmark={"period": "2022-01 → 2026-12 (walk-forward, published hours)", "signals": 568, "win_rate": 0.507,
-               "breakeven_win_rate": 0.423, "profit_factor": 1.41, "net_pct": 0.98,
-               "avg_win_pct": 6.67, "avg_loss_pct": 4.88, "reward_risk": 1.43,
-               "cagr_at_half_pct_risk": 0.145, "max_dd_at_half_pct_risk": 0.114},
-    # testing: worst 30-signal win rate 17%, lowest 150-signal profit factor 0.84 and win rate 44%
+    benchmark={"period": "2022-01 → 2026-12 (walk-forward, published hours)", "signals": 554, "win_rate": 0.511,
+               "breakeven_win_rate": 0.427, "profit_factor": 1.40, "net_pct": 0.97,
+               "avg_win_pct": 6.58, "avg_loss_pct": 4.89, "reward_risk": 1.38,
+               "cagr_at_half_pct_risk": 0.131, "max_dd_at_half_pct_risk": 0.117},
+    # testing: worst 30-signal win rate 17%, lowest 150-signal profit factor 0.82 and win rate 43%
     health={"kill_win_rate": 0.40, "kill_profit_factor": 0.80, "watch_win_rate": 0.27,
             "watch_win_rate_critical": 0.16, "tested_win_rate": 17},
 )
@@ -129,7 +129,7 @@ MLS = StrategySpec(
 STRATEGIES: dict[str, StrategySpec] = {s.code: s for s in (RGP, RSR, MLR, MLS)}
 MODEL_STRATEGIES = (MLR, MLS)
 # the published channel (09:00-23:00 IST), all four strategies, 1h paths, 0.5% risk per signal
-BOOK_BENCHMARK = {"period": "2022-01 → 2026-12 · published hours", "signals": 4276, "win_rate": 0.841,
-                  "breakeven_win_rate": 0.784, "profit_factor": 1.46, "net_pct": 0.45,
-                  "avg_win_pct": 1.69, "avg_loss_pct": 6.14, "cagr_at_half_pct_risk": 0.270,
-                  "max_dd_at_half_pct_risk": 0.177}
+BOOK_BENCHMARK = {"period": "2022-01 → 2026-12 · published hours", "signals": 4262, "win_rate": 0.843,
+                  "breakeven_win_rate": 0.786, "profit_factor": 1.46, "net_pct": 0.44,
+                  "avg_win_pct": 1.68, "avg_loss_pct": 6.17, "cagr_at_half_pct_risk": 0.255,
+                  "max_dd_at_half_pct_risk": 0.179}

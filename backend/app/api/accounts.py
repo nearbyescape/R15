@@ -8,6 +8,7 @@ see the dashboard; only the super admin can open the admin console.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import re
@@ -17,6 +18,7 @@ from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings, get_settings
@@ -77,7 +79,9 @@ async def login(body: Login, request: Request, response: Response, settings: Set
         await s.commit()
         return
     user = await s.scalar(select(User).where(User.username == name.lower()))
-    if user is None or not user.active or not auth.check_password(body.password, user.password_hash):
+    stored = user.password_hash if user is not None else auth._DUMMY_HASH
+    ok = await asyncio.to_thread(auth.check_password, body.password, stored)  # scrypt off the event loop
+    if user is None or not user.active or not ok:
         auth.record_failure(ip)
         await repo.log_event(s, "warning", "login.failed", f"failed sign-in for {name[:32]!r} from {ip}")
         await s.commit()
@@ -132,10 +136,15 @@ async def join(body: Join, request: Request, response: Response, settings: Setti
         await s.rollback()
         raise HTTPException(410, "this invitation link is no longer valid")
     inv = await s.scalar(select(Invitation).where(Invitation.token_hash == token_hash(body.token)))
-    user = User(username=name, password_hash=auth.hash_password(body.password), role="member", active=True,
+    hashed = await asyncio.to_thread(auth.hash_password, body.password)  # scrypt off the event loop
+    user = User(username=name, password_hash=hashed, role="member", active=True,
                 invitation_id=inv.id, last_login_at=now)
     s.add(user)
-    await s.flush()
+    try:
+        await s.flush()
+    except IntegrityError:  # the same name taken by a simultaneous join: the invitation stays unused
+        await s.rollback()
+        raise HTTPException(409, "that username is taken") from None
     inv.used_by = user.id
     await repo.log_event(s, "info", "member.joined", f"{name} joined with invitation {inv.id} ({inv.note})")
     await s.commit()

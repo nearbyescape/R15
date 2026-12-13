@@ -68,7 +68,7 @@ def trail_for(spec, side: int, entry: float, atr: float) -> Trail | None:
         return None
     risk = spec.sl_atr * atr
     return Trail(dist=p["trail_atr"] * atr, trigger=entry + side * p["trail_after_r"] * risk,
-                 lock=entry + side * p["trail_lock_r"] * risk)
+                 lock=entry + side * p["trail_lock_r"] * risk, step=p["trail_step_r"] * risk)
 
 
 def replay(frames: dict[str, pd.DataFrame], symbols: list[str], enabled: set[str],

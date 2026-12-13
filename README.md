@@ -9,13 +9,13 @@ signals from four 4H strategies (two rule-based, two machine-learning), validate
 | A | **Regime Pullback** `RGP-4H`: RSI(2) washout inside a coin + BTC trend | 1,800 signals · 90.5% win rate · PF 1.30 |
 | B | **Sweep Reversal** `RSR-4H`: failed breakdown/breakout of the 4-day range | 947 signals · 88.3% · PF 1.47 |
 | C | **ML-Ranked** `MLR-4H`: LightGBM, top ~7% confidence (threshold 0.881), retrained quarterly | 4,168 signals · 87.9% · PF 1.47 |
-| D | **ML Swing** `MLS-4H`: second LightGBM model (top 5%), confirmed by C's model; stop 2 ATR, then a trailing stop | 568 published · 50.7% · PF 1.41 · avg win +1.43R / loss −1.0R · max fall 11.4% alone |
+| D | **ML Swing** `MLS-4H`: second LightGBM model (top 5%), confirmed by C's model; stop 2 ATR, then a trailing stop | 554 published · 51.1% · PF 1.40 · avg win +1.38R / loss −1.0R · max fall 11.7% alone |
 | | **Published channel A+B+C (09:00–23:00 IST), live targets and stops** | about 2.1 signals a day · 89.2% win rate · PF 1.48 · +66% at 0.5% risk · max fall 8.5% |
-| | **Published channel A+B+C+D** | about 2.4 signals a day · 84.1% win rate · PF 1.46 · +214% at 0.5% risk · max fall 17.7% |
+| | **Published channel A+B+C+D** | about 2.4 signals a day · 84.3% win rate · PF 1.46 · +197% at 0.5% risk · max fall 17.9% |
 
 D is the professional-style strategy: a fixed 1R stop, no fixed target. After a 4H close at +1R the stop moves
-just past the entry and then trails 2 ATR behind the best 4H close, so winners run (exits: 46% stop, 38%
-trailing stop, 12% time, 3% stretch target at 6R). It is taken only when C's model agrees on the direction and
+just past the entry and then trails 2 ATR behind the best 4H close in steps of 0.5R, each posted to members, so winners run (exits: 47% stop, 36%
+trailing stop, 14% time, 3% stretch target at 6R). It is taken only when C's model agrees on the direction and
 holds at most 3 open signals in one direction; both rules were chosen on 2022–23 and checked on 2024–26, and they
 halve D's worst fall. Fixed 1:1.5 and 1:2 targets were tested too and did worse; so did tighter stops on A and B,
 a gold strategy, 1:2 trend strategies and a shorter coin list (`research/results/trend_rr2.txt`).

@@ -106,6 +106,15 @@ def model_check(settings: Settings, path: str | None = None, label: str = "ML mo
     return Check(PASS, label, f"{model.version}, {len(model.symbols)} markets, threshold {model.threshold:.3f}")
 
 
+def swing_check(settings: Settings) -> Check:
+    swing = model_check(settings, settings.swing_model_path, "Swing model", "strategy D (MLS-4H)")
+    if swing.status == PASS and settings.swing_model_path and MLModel.try_load(settings.model_path) is None:
+        # D only takes signals that C's model confirms: without it D never publishes
+        return Check(FAIL, "Swing model", "strategy D needs strategy C's model (MODEL_PATH) to confirm its "
+                                          "signals: set MODEL_PATH, or empty SWING_MODEL_PATH to turn D off")
+    return swing
+
+
 async def binance_checks(settings: Settings, http: httpx.AsyncClient | None = None) -> list[Check]:
     kind = "spot" if settings.market_data_source == "binance_spot" else "futures"
     urls = settings.binance_spot_urls if kind == "spot" else settings.binance_futures_urls
@@ -221,7 +230,7 @@ async def run(settings: Settings, send: bool = False) -> list[Check]:
     checks = config_checks(settings)
     checks += await database_checks(settings)
     checks.append(model_check(settings))
-    checks.append(model_check(settings, settings.swing_model_path, "Swing model", "strategy D (MLS-4H)"))
+    checks.append(swing_check(settings))
     checks += await binance_checks(settings)
     checks += await telegram_checks(settings, send=send)
     return checks

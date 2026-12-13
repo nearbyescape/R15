@@ -18,10 +18,8 @@ from dataclasses import dataclass
 
 import jwt
 from fastapi import Depends, HTTPException, Request, Response, status
-from sqlalchemy.ext.asyncio import AsyncSession
-
+from .. import db
 from ..config import Settings, get_settings
-from ..db import get_session
 from ..models import User
 
 COOKIE = "sd_session"
@@ -122,6 +120,10 @@ def hash_password(password: str) -> str:
     return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${b64(salt)}${b64(digest)}"
 
 
+# compared against when the username does not exist, so a wrong name costs the same time as a wrong password
+_DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
+
+
 def check_password(password: str, stored: str) -> bool:
     try:
         _, n, r, p, salt, digest = stored.split("$")
@@ -163,25 +165,28 @@ def _claims(request: Request, settings: Settings) -> dict:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "session expired") from None
 
 
-async def require_user(request: Request, settings: Settings = Depends(get_settings),
-                       s: AsyncSession = Depends(get_session)) -> Principal:
-    """The super admin or an active member; a member disabled by the admin is signed out at once."""
+async def require_user(request: Request, settings: Settings = Depends(get_settings)) -> Principal:
+    """The super admin or an active member; a member disabled by the admin is signed out at once.
+    The member lookup uses its own short session: this guard also protects the live stream, and a
+    request-scoped session would hold a database connection for as long as the stream is open."""
     claims = _claims(request, settings)
     if claims.get("scope") == "admin":
         return Principal(claims["sub"], "admin")
     if claims.get("scope") == "member" and claims.get("uid") is not None:
-        user = await s.get(User, int(claims["uid"]))
-        if user is not None and user.active:
-            return Principal(user.username, "member", user.id)
+        async with db.sessions()() as s:
+            user = await s.get(User, int(claims["uid"]))
+            ok = user is not None and user.active
+            name, uid = (user.username, user.id) if ok else (None, None)
+        if ok:
+            return Principal(name, "member", uid)
     raise HTTPException(status.HTTP_401_UNAUTHORIZED, "session expired")
 
 
-async def require_site_access(request: Request, settings: Settings = Depends(get_settings),
-                              s: AsyncSession = Depends(get_session)) -> Principal | None:
+async def require_site_access(request: Request, settings: Settings = Depends(get_settings)) -> Principal | None:
     """The dashboard's data and live stream: open when the site is public, any signed-in account otherwise."""
     if not settings.site_private:
         return None
-    return await require_user(request, settings, s)
+    return await require_user(request, settings)
 
 
 def require_admin(request: Request, settings: Settings = Depends(get_settings)) -> str:

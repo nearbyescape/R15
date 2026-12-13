@@ -33,6 +33,7 @@ cmed_sel = K[K.entry < "2024-01-01"].cprob.median(); cmed_all = K.cprob.median()
 print(f"C-agree level: median C score of D candidates 2022-23 = {cmed_sel:.4f} (2022-26: {cmed_all:.4f})")
 paths = L.load_paths("1h", sorted(K.symbol.unique()))
 costs = Costs()
+STEP = float(sys.argv[1]) if len(sys.argv) > 1 else 0.0
 
 def run(sel, target_r=6.0, cap_side=3, per_candle=5):
     busy, opens, out = {}, [], []
@@ -46,7 +47,7 @@ def run(sel, target_r=6.0, cap_side=3, per_candle=5):
             if i >= len(ts): continue
             e = float(o[i]); risk = 2.0 * g.atr; t0 = t.to_pydatetime()
             st = TradeState(g.side, e, e + g.side * target_r * risk, e - g.side * risk, t0, t0 + timedelta(hours=4 * 48),
-                            trail=Trail(dist=2.0 * g.atr, trigger=e + g.side * risk, lock=e + g.side * 0.1 * risk))
+                            trail=Trail(dist=2.0 * g.atr, trigger=e + g.side * risk, lock=e + g.side * 0.1 * risk, step=STEP * risk))
             for j in range(i, min(len(ts), i + 48 * 4)):
                 if step(st, Bar(t0 + timedelta(hours=j - i), t0 + timedelta(hours=j - i + 1), o[j], h[j], lo[j], c[j])): break
             if not st.closed: continue
@@ -70,15 +71,10 @@ agree = K[K.cprob >= cmed_sel]
 print("--- D alone (1h paths, live lifecycle) ---")
 d_base = report("D v1-style signals, trail, no cap", run(K, cap_side=99))
 d2 = report("D v2: trail + C agrees + max 3/dir", run(agree))
-report("D v2 with target 3R instead of 6R", run(agree, target_r=3.0))
-report("D v2, no far target (100R)", run(agree, target_r=100.0))
 print("reasons:", (d2.reason.value_counts(normalize=True) * 100).round(0).to_dict())
-print("--- channel ---")
 abc_r = abc[["entry", "exit", "net", "r", "side", "strategy", "risk_end"]]
-report("A+B+C", abc_r)
 book = report("A+B+C + D v2", pd.concat([abc_r, d2]))
 report("A+B+C + D v2 (D at 0.25%)", pd.concat([abc_r, d2.assign(r=d2.r / 2)]))
 for lo, hi in (("2022", "2024"), ("2024", "2027")):
-    q = book[(book.entry >= lo) & (book.entry < hi)]
-    report(f"  A+B+C+D v2 {lo}-{int(hi) - 1}", q)
-book.to_parquet(f"{SP}/book_d2.parquet")
+    report(f"  D v2 {lo}-{int(hi) - 1}", d2[(d2.entry >= lo) & (d2.entry < hi)])
+book.to_parquet(f"{SP}/book_d2_step.parquet")

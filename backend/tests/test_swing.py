@@ -93,7 +93,7 @@ def test_trailing_stop_locks_then_follows_4h_closes():
     step_all = lambda bs: [step(st, b) for b in bs]  # noqa: E731
     step_all(bars(t0, [(100, 101, 99, 100.5), (100.5, 105, 100, 104.8), (104.8, 105, 103, 103.5),
                        (103.5, 105, 103, 104.5)]))
-    assert st.trail.on and st.stop_loss == 100.5  # max(entry + 0.1R, 104.5 - 2 ATR)
+    assert st.trail.on and st.stop_loss == 100.4  # entry + 0.1R (104.5 - 2 ATR is under 0.5R further)
     # next 4H closes at 110: stop 2 ATR (4) behind -> 106
     step_all(bars(t0 + timedelta(hours=4), [(104.5, 108, 104, 107), (107, 111, 106, 110), (110, 111, 109, 110),
                                             (110, 110.5, 109, 110)]))
@@ -114,15 +114,19 @@ def test_short_trail_and_plain_stop():
     assert st.exit_reason == "SL"  # before the trail starts it is an ordinary stop
 
 
-def test_stop_announcements_and_open_risk():
+def test_trail_moves_in_steps_and_every_move_is_posted():
     st = _trade()
+    assert st.trail.step == 2.0  # 0.5R
     st.trail.on, st.stop_loss = True, 100.4
-    assert stop_move_due(st)
+    assert stop_move_due(st)            # nothing posted yet
     st.trail.sent = 100.4
-    st.stop_loss = 101.5
-    assert not stop_move_due(st)  # 0.275R: too small to post
-    st.stop_loss = 102.4
-    assert stop_move_due(st)      # 0.5R since the last post
+    assert not stop_move_due(st)        # members hold the recorded stop
+    st.trail.best = 105.0
+    st.stop_loss = 101.0                # any recorded change must be posted
+    assert stop_move_due(st)
+
+
+def test_stop_announcements_and_open_risk():
     open_sig = SimpleNamespace(status="ACTIVE", side=1, entry_price=100.0, stop_current=96.0, targets_hit=0,
                                breakeven=False)
     assert at_risk(open_sig)
@@ -151,3 +155,11 @@ def test_swing_messages():
     sig.status, sig.exit_reason, sig.exit_price, sig.pnl_net = "CLOSED", "TRAIL", 106.0, 0.06
     sig.exit_at = sig.entry_at + timedelta(days=2)
     assert fmt.close_signal(sig).startswith("🔒 Trailing stop hit · SOLUSDT LONG · 106")
+
+
+def test_carried_swing_signal_keeps_its_trail():
+    from app.engine.carry import _trail
+    night = SimpleNamespace(trail={"dist": 4.0}, strategy=MLS.code, side=1, atr=2.0, stop_loss=96.0)
+    t = _trail(night, 98.0)  # morning entry 98, night stop 96: 1R = 2
+    assert (t["dist"], t["trigger"], t["lock"], t["step"], t["on"]) == (4.0, 100.0, 98.2, 1.0, False)
+    assert _trail(SimpleNamespace(trail=None, strategy="RGP-4H"), 98.0) is None

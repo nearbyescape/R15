@@ -18,9 +18,14 @@ router = APIRouter(prefix="/api", dependencies=[Depends(auth.require_site_access
 TIMEFRAMES = ("15m", "30m", "1h", "4h", "1d")
 LEVEL_TIMEFRAMES = ("1d", "4h", "1h", "30m", "15m")
 TTL = {"15m": 15, "30m": 20, "1h": 30, "4h": 60, "1d": 120}
-_cache: dict[tuple, tuple[float, object]] = {}
+FETCH = 1000  # always fetched in full: the cache is one entry per (symbol, timeframe), whatever a client asks
+_cache: dict[tuple, tuple[float, object]] = {}  # bounded: keys are validated symbols x fixed timeframes
 _market: BinanceMarketData | None = None
-_lock = asyncio.Lock()
+_locks: dict[tuple, asyncio.Lock] = {}
+
+
+def _lock(key: tuple) -> asyncio.Lock:
+    return _locks.setdefault(key, asyncio.Lock())
 
 
 def set_market(market: BinanceMarketData | None) -> None:
@@ -35,7 +40,8 @@ def market(settings: Settings) -> BinanceMarketData:
     if _market is None:
         kind = "spot" if settings.market_data_source == "binance_spot" else "futures"
         urls = settings.binance_spot_urls if kind == "spot" else settings.binance_futures_urls
-        _market = BinanceMarketData([u.strip() for u in urls.split(",") if u.strip()], kind)
+        # paced: chart traffic shares the server's IP (and Binance's weight limit) with the live engine
+        _market = BinanceMarketData([u.strip() for u in urls.split(",") if u.strip()], kind, min_interval=0.2)
     return _market
 
 
@@ -46,25 +52,30 @@ def _symbol(symbol: str, settings: Settings) -> str:
     return sym
 
 
-async def candles(settings: Settings, symbol: str, interval: str, limit: int) -> pd.DataFrame:
-    key = ("k", symbol, interval, limit)
+async def candles(settings: Settings, symbol: str, interval: str, limit: int = FETCH) -> pd.DataFrame:
+    """The last `limit` candles; one cached fetch per symbol and timeframe, one fetch in flight at a time."""
+    key = ("k", symbol, interval)
     hit = _cache.get(key)
-    if hit and hit[0] > time.monotonic():
-        return hit[1]
-    try:
-        rows = await market(settings).klines(symbol, interval, limit=limit)
-    except Exception as exc:  # noqa: BLE001
-        if hit:
-            return hit[1]  # stale beats nothing while the exchange hiccups
-        raise HTTPException(502, f"market data unavailable: {exc.__class__.__name__}") from None
-    df = pd.DataFrame([{"ts": k.open_time, "open": k.open, "high": k.high, "low": k.low, "close": k.close,
-                        "volume": k.volume} for k in rows])
-    _cache[key] = (time.monotonic() + TTL[interval], df)
-    return df
+    if not (hit and hit[0] > time.monotonic()):
+        async with _lock(key):
+            hit = _cache.get(key)  # another request may have refreshed it while this one waited
+            if not (hit and hit[0] > time.monotonic()):
+                try:
+                    rows = await market(settings).klines(symbol, interval, limit=FETCH)
+                except Exception as exc:  # noqa: BLE001
+                    if not hit:
+                        raise HTTPException(502, f"market data unavailable: {exc.__class__.__name__}") from None
+                    # stale beats nothing while the exchange hiccups
+                else:
+                    df = pd.DataFrame([{"ts": k.open_time, "open": k.open, "high": k.high, "low": k.low,
+                                        "close": k.close, "volume": k.volume} for k in rows])
+                    hit = (time.monotonic() + TTL[interval], df)
+                    _cache[key] = hit
+    return hit[1].tail(limit).reset_index(drop=True)
 
 
 @router.get("/klines")
-async def klines(symbol: str, interval: str = Query("4h"), limit: int = Query(500, ge=10, le=1500),
+async def klines(symbol: str, interval: str = Query("4h"), limit: int = Query(500, ge=10, le=FETCH),
                  settings: Settings = Depends(get_settings)):
     if interval not in TIMEFRAMES:
         raise HTTPException(422, f"interval: one of {', '.join(TIMEFRAMES)}")
@@ -81,8 +92,7 @@ async def levels(symbol: str, settings: Settings = Depends(get_settings)):
     hit = _cache.get(key)
     if hit and hit[0] > time.monotonic():
         return hit[1]
-    async with _lock:
-        frames = await asyncio.gather(*(candles(settings, sym, tf, 300) for tf in LEVEL_TIMEFRAMES))
+    frames = await asyncio.gather(*(candles(settings, sym, tf, 300) for tf in LEVEL_TIMEFRAMES))
     out = {"symbol": sym, "timeframes": {tf: find_levels(df) for tf, df in zip(LEVEL_TIMEFRAMES, frames, strict=True)}}
     _cache[key] = (time.monotonic() + 30, out)
     return out

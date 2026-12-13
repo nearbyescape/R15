@@ -16,8 +16,9 @@ one target, `take_profit`, for the whole position.
 
 Trailing stop (strategy D): checked only at 4H candle closes, so every candle resolution gives the
 same stops. Once a 4H close is `trigger` (1R) in profit, the stop locks at `lock` (just past the
-entry); from then on it follows the best 4H close at `dist` (2 ATR), never moving back. A trade
-stopped after the trail started exits as "TRAIL".
+entry); from then on it follows the best 4H close at `dist` (2 ATR), never moving back, in steps of at
+least `step` (0.5R) so that every stop move can be posted to members and the recorded stop is always the
+one they were given. A trade stopped after the trail started exits as "TRAIL".
 """
 
 from __future__ import annotations
@@ -53,11 +54,12 @@ class Trail:
     lock: float                    # first trailed stop (entry + 0.1R)
     best: float | None = None      # best 4H close since entry
     on: bool = False
+    step: float = 0.0              # smallest stop move (price), 0.5R
     sent: float | None = None      # last stop announced to members (Telegram)
 
     def as_dict(self) -> dict:
         return {"dist": self.dist, "trigger": self.trigger, "lock": self.lock, "best": self.best, "on": self.on,
-                "sent": self.sent}
+                "sent": self.sent, "step": self.step}
 
     @classmethod
     def from_dict(cls, d: dict | None) -> Trail | None:
@@ -175,7 +177,9 @@ def step(st: TradeState, bar: Bar) -> bool:
             tr.on = True
             st.stop_loss = better(st.stop_loss, tr.lock)
         if tr.on:
-            st.stop_loss = better(st.stop_loss, tr.best - s * tr.dist)
+            trailed = tr.best - s * tr.dist
+            if s * (trailed - st.stop_loss) >= tr.step - 1e-12:
+                st.stop_loss = trailed
     return False
 
 

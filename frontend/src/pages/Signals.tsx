@@ -67,6 +67,7 @@ export default function Signals() {
                     <option value="TP">All targets</option>
                     <option value="BE">TP1+ then entry</option>
                     <option value="SL">Stop</option>
+                    <option value="TRAIL">Trailing stop</option>
                     <option value="TIME">Time exit</option>
                   </Select>
                   <Select label="Origin" value={params.get("origin") ?? ""} onChange={(v) => set("origin", v || null)}>

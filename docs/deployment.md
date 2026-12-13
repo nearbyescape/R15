@@ -231,7 +231,7 @@ win rate or a 0.75 profit factor. While paused, the strategy keeps running unpub
 resumes automatically after 50 paper signals with profit factor > 1.1. You can also resume it
 manually. Thresholds are set in `.env` (`KILL_SWITCH_*`). Strategy D (MLS-4H, ML Swing)
 wins about half the time by design, so it has its own limits: paused below a 40% win rate or a
-0.80 profit factor over 150 signals (its worst 150 in testing: 44% and 0.84).
+0.80 profit factor over 150 signals (its worst 150 in testing: 43% and 0.82).
 
 `STRATEGY_MODES` in `.env` only seeds the initial modes. After the first start, the admin console
 is the source of truth.
@@ -254,7 +254,7 @@ they were tuned on. Instead:
 
   | Measure | Watch | Beyond testing |
   |---|---|---|
-  | Published book below its peak (at 0.5% per signal, A+B+C+D) | 8% (about once a year in 2022–26) | 17.7% (the worst in testing) |
+  | Published book below its peak (at 0.5% per signal, A+B+C+D) | 8% (about once a year in 2022–26) | 17.9% (the worst in testing) |
   | A strategy's last 30 signals (A, B, C) | win rate under 70% (about twice a year) | under 55% (worst stretch 57%) |
   | Strategy D's last 30 signals | win rate under 27% | under 16% (its worst stretch 17%) |
   | Signals at risk in one direction | 12 (about 4 days a year) | — |
