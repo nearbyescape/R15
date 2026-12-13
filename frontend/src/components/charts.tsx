@@ -97,7 +97,7 @@ export function SignalChart({ candles, signal, theme }: { candles: Candle[]; sig
       steps.push({
         time: candleOf(signal.exit_at),
         position: "aboveBar",
-        color: signal.exit_reason === "TP" || signal.exit_reason === "BE" ? cssColor("long") : signal.exit_reason === "SL" ? cssColor("short") : cssColor("warn"),
+        color: signal.exit_reason === "TP" || signal.exit_reason === "BE" || signal.exit_reason === "TRAIL" ? cssColor("long") : signal.exit_reason === "SL" ? cssColor("short") : cssColor("warn"),
         shape: "circle",
         text: label,
       });

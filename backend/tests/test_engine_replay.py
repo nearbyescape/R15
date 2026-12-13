@@ -97,4 +97,5 @@ async def test_engine_matches_replay(tmp_path, frames):
     assert (both.hits_ref == both.hits_eng).mean() >= 0.9, diff.to_string()
     assert both.hits_eng.max() >= 2  # TP2/TP3 are tracked live
     d = got[got.strategy == "MLS-4H"]
-    assert len(d) >= 3 and set(d.hits.dropna()) <= {0, 1}  # D: one target, all or nothing
+    assert len(d) >= 1 and set(d.hits.dropna()) <= {0, 1}  # D (about 1 every 2-3 days): one stretch target
+    assert set(d.reason.dropna()) <= {"SL", "TRAIL", "TP", "TIME"}

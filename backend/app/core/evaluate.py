@@ -6,6 +6,8 @@ Selection rules (same as the combined-book backtest):
 * the model strategies (MLR-4H, MLS-4H: each its own model) publish calls with prob >= the
   model's threshold only, at most N per candle (most confident first); when both directions of
   a coin qualify they keep the more confident one
+* MLS-4H also needs strategy C's model to score the same direction at least `c_agree`, and holds at
+  most `max_same_direction` open signals in one direction
 
 All indicators are causal, so they are computed once over the full history and read at the
 evaluated candle. The live engine and the historical replay share `select_candidates`.
@@ -68,9 +70,11 @@ def select_candidates(t: pd.Timestamp, rows: dict[str, tuple[CoinSeries, int]],
                       ml_scores: list[tuple[str, int, float]], symbols: list[str],
                       open_positions: set[tuple[str, str]], enabled: set[str],
                       model: MLModel | None, swing: MLModel | None = None,
-                      swing_scores: list[tuple[str, int, float]] = ()) -> list[Candidate]:
+                      swing_scores: list[tuple[str, int, float]] = (),
+                      swing_open: dict[int, int] | None = None) -> list[Candidate]:
     """`rows[symbol] = (series, index of candle t)` for every coin that has candle t. `model` and
-    `ml_scores` are strategy C's, `swing` and `swing_scores` strategy D's."""
+    `ml_scores` are strategy C's (all of them: D is confirmed by C's model), `swing` and `swing_scores`
+    strategy D's, `swing_open` D's open signals by direction."""
     out: list[Candidate] = []
     taken: set[str] = set()
 
@@ -93,9 +97,13 @@ def select_candidates(t: pd.Timestamp, rows: dict[str, tuple[CoinSeries, int]],
                 taken.add(sym)
                 out.append(make(spec.code, sym, side, spec.tp_atr, spec.sl_atr, spec.max_bars))
 
+    c_score = {(sym, side): prob for sym, side, prob in ml_scores}
+    d_open = dict(swing_open or {})
     for code, m, scores in ((MLR.code, model, ml_scores), (MLS.code, swing, swing_scores)):
         if code not in enabled or m is None:
             continue
+        if code == MLS.code:  # D: only where C's model agrees on the direction
+            scores = [x for x in scores if c_score.get((x[0], x[1]), -1.0) >= MLS.params["c_agree"]]
         best: dict[str, tuple[int, float]] = {}
         for sym, side, prob in scores:
             if prob >= m.threshold and prob > best.get(sym, (0, -1.0))[1]:
@@ -108,6 +116,14 @@ def select_candidates(t: pd.Timestamp, rows: dict[str, tuple[CoinSeries, int]],
                 continue
             if not np.isfinite(rows[sym][0].atr[rows[sym][1]]):
                 continue
+            if code == MLS.code:
+                if d_open.get(side, 0) >= MLS.params["max_same_direction"]:
+                    continue
+                d_open[side] = d_open.get(side, 0) + 1
+                taken.add(sym)
+                picked += 1
+                out.append(make(code, sym, side, MLS.tp_atr, MLS.sl_atr, MLS.max_bars, prob))
+                continue
             taken.add(sym)
             picked += 1
             out.append(make(code, sym, side, m.tp_atr, m.sl_atr, m.max_bars, prob))
@@ -117,6 +133,7 @@ def select_candidates(t: pd.Timestamp, rows: dict[str, tuple[CoinSeries, int]],
 def evaluate_candle(frames: dict[str, pd.DataFrame], t: pd.Timestamp, symbols: list[str],
                     open_positions: set[tuple[str, str]], enabled: set[str],
                     model: MLModel | None, swing: MLModel | None = None,
+                    swing_open: dict[int, int] | None = None,
                     ) -> tuple[list[Candidate], list[tuple[str, int, float]]]:
     """Live path: `frames` hold closed candles only; coins whose last candle is `t` are evaluated.
     Returns the candidates and strategy C's scores (symbol, side, probability)."""
@@ -130,13 +147,13 @@ def evaluate_candle(frames: dict[str, pd.DataFrame], t: pd.Timestamp, symbols: l
             continue
         rows[sym] = (coin_series(df, btc, sym), len(df) - 1)
     scores = []
-    if MLR.code in enabled and model is not None:
+    if model is not None and (MLR.code in enabled or (MLS.code in enabled and swing is not None)):
         scores = [(s.symbol, s.side, s.prob) for s in model.score(frames, t)]
     swing_scores = []
     if MLS.code in enabled and swing is not None:
         swing_scores = [(s.symbol, s.side, s.prob) for s in swing.score(frames, t)]
     return select_candidates(t, rows, scores, symbols, open_positions, enabled, model,
-                             swing, swing_scores), scores
+                             swing, swing_scores, swing_open), scores
 
 
 def regime_snapshot(frames: dict[str, pd.DataFrame]) -> dict[str, dict]:

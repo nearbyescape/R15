@@ -106,6 +106,10 @@ class TelegramService:
         at = datetime.fromisoformat(sig.fills[-1][0]) if sig.fills else self.clock.now()
         await self._follow_up(s, sig, "signal_update", fmt.target_update(sig, hit_before), at)
 
+    async def enqueue_stop_update(self, s, sig: Signal, first: bool) -> None:
+        """Trailing stop (D) moved: tell members where to move their stop."""
+        await self._follow_up(s, sig, "signal_update", fmt.stop_update(sig, first), self.clock.now())
+
     async def enqueue_signal_close(self, s, sig: Signal, hit_before: int | None = None) -> None:
         await self._follow_up(s, sig, "signal_close", fmt.close_signal(sig, hit_before),
                               sig.exit_at or self.clock.now())

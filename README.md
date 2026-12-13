@@ -9,15 +9,16 @@ signals from four 4H strategies (two rule-based, two machine-learning), validate
 | A | **Regime Pullback** `RGP-4H`: RSI(2) washout inside a coin + BTC trend | 1,800 signals · 90.5% win rate · PF 1.30 |
 | B | **Sweep Reversal** `RSR-4H`: failed breakdown/breakout of the 4-day range | 947 signals · 88.3% · PF 1.47 |
 | C | **ML-Ranked** `MLR-4H`: LightGBM, top ~7% confidence (threshold 0.881), retrained quarterly | 4,168 signals · 87.9% · PF 1.47 |
-| D | **ML Swing 1:1.5** `MLS-4H`: second LightGBM model, target 3 ATR, stop 2 ATR (1.5 : 1), top 5% | 1,651 signals · 46.6% · PF 1.30 · avg win +7.2% / loss −4.9% |
+| D | **ML Swing** `MLS-4H`: second LightGBM model (top 5%), confirmed by C's model; stop 2 ATR, then a trailing stop | 568 published · 50.7% · PF 1.41 · avg win +1.43R / loss −1.0R · max fall 11.4% alone |
 | | **Published channel A+B+C (09:00–23:00 IST), live targets and stops** | about 2.1 signals a day · 89.2% win rate · PF 1.48 · +66% at 0.5% risk · max fall 8.5% |
-| | **Published channel A+B+C+D** | about 2.6 signals a day · 80.0% win rate · PF 1.36 · +162% at 0.5% risk · max fall 25.4% |
+| | **Published channel A+B+C+D** | about 2.4 signals a day · 84.1% win rate · PF 1.46 · +214% at 0.5% risk · max fall 17.7% |
 
-D is the professional-style strategy: small stop, larger target, fewer than half of its signals win and the
-winners pay for the losers. It more than doubles the channel's growth but also its worst fall (D at 0.25% risk
-instead: +109%, max fall 16.7%). 1:2 (target 2 ATR, stop 1 ATR) was tested the same way and failed
-(drawdowns 29–55%, 2026 negative), as did tighter stops on A and B, a gold strategy, 1:2 trend strategies and a
-shorter coin list (`research/results/trend_rr2.txt`).
+D is the professional-style strategy: a fixed 1R stop, no fixed target. After a 4H close at +1R the stop moves
+just past the entry and then trails 2 ATR behind the best 4H close, so winners run (exits: 46% stop, 38%
+trailing stop, 12% time, 3% stretch target at 6R). It is taken only when C's model agrees on the direction and
+holds at most 3 open signals in one direction; both rules were chosen on 2022–23 and checked on 2024–26, and they
+halve D's worst fall. Fixed 1:1.5 and 1:2 targets were tested too and did worse; so did tighter stops on A and B,
+a gold strategy, 1:2 trend strategies and a shorter coin list (`research/results/trend_rr2.txt`).
 
 **The terminal.** The chart fills the screen: drag to move, scroll or pinch to zoom, 15m / 30m / 1H / 4H / 1D
 candles straight from Binance Futures, support and resistance lines for 1D, 4H, 1H, 30m and 15m (swing highs
@@ -31,7 +32,7 @@ Every A, B and C signal is published with three targets: **TP1 / TP2 / TP3 at 0.
 of the position, with the stop moved to entry once TP1 fills. Over 2022–26 that kept the win rate (89.3%) and
 return per signal, while 45% of signals also reached TP2 and 30% TP3
 ([research §4](docs/crypto-signal-strategy-research.md#multiple-targets-tp1--tp2--tp3)).
-D signals have one target (1.5R) and a stop that never moves; they close at the target, the stop or after 8 days.
+D signals have a trailing stop instead: every move of at least 0.5R is posted to the channel and drawn on the chart.
 
 A **risk guard** shows members their open risk (signals still before TP1) on the website and in Telegram, pins
 member rules in the channel, warns administrators early when live results leave the tested range, and lets them

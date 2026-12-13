@@ -1,7 +1,7 @@
 // Mirrors backend/app/api/serialize.py and backend/app/api/public.py
 
 export type Side = "LONG" | "SHORT";
-export type ExitReason = "TP" | "SL" | "BE" | "TIME";
+export type ExitReason = "TP" | "SL" | "BE" | "TRAIL" | "TIME";
 export type Mode = "live" | "shadow" | "off";
 
 export interface Benchmark {
@@ -127,6 +127,7 @@ export interface Signal {
   model_prob: number | null;
   model_version: string | null;
   exit_reason: ExitReason | null;
+  trail?: { dist: number; trigger: number; lock: number; best: number | null; on: boolean; sent: number | null } | null;
   exit_price: number | null;
   exit_at: string | null;
   pnl_gross_pct: number | null;

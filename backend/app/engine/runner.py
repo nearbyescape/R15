@@ -45,6 +45,17 @@ MARKET_DOWN_ALERT_SECONDS = 300
 ALIVE_FILE = "/tmp/engine.alive"  # touched by the heartbeat; read by the container healthcheck
 
 
+STOP_STEP_R = 0.5  # announce a trailed stop when it has moved this far (in R) since the last announcement
+
+
+def stop_move_due(st) -> bool:
+    """First trailed stop, or the stop moved STOP_STEP_R or more since the members were last told."""
+    if st.trail.sent is None:
+        return True
+    risk = abs(st.entry_price - st.initial_stop)
+    return risk > 0 and st.side * (st.stop_loss - st.trail.sent) >= STOP_STEP_R * risk
+
+
 class Engine:
     def __init__(self, settings: Settings, market: MarketData, clock: Clock,
                  model: MLModel | None, telegram: TelegramService | None = None,
@@ -186,10 +197,11 @@ class Engine:
         async with db.sessions()() as s:
             states = await repo.strategy_states(s)
             open_positions = await repo.positions_open_at(s, close_t)
+            swing_open = await repo.directions_open_at(s, close_t, MLS.code)
         enabled = {c for c, st in states.items() if st.mode != "off"}
         frames = {k: v[v.ts <= t] for k, v in self.frames.items() if not v.empty}
         cands, scores = await asyncio.to_thread(evaluate_candle, frames, t, self.symbols, open_positions,
-                                                enabled, self.model, self.swing)
+                                                enabled, self.model, self.swing, swing_open)
         created = []
         for c in cands:
             sig = await self.open_signal(c, states[c.strategy])
@@ -260,6 +272,7 @@ class Engine:
                 expires_at=st.expires_at, entry_price=entry, take_profit=st.take_profit, stop_loss=st.stop_loss,
                 targets=[[p, z] for p, z in zip(st.targets, st.sizes, strict=True)], breakeven=st.breakeven,
                 stop_current=st.stop_loss, fills=[], targets_hit=0,
+                trail=st.trail.as_dict() if st.trail else None,
                 atr=c.atr, tp_atr=c.tp_atr, sl_atr=c.sl_atr, max_bars=c.max_bars,
                 regime_coin=c.regime_coin, regime_btc=c.regime_btc, model_prob=c.model_prob,
                 model_version=self.model_for(c.strategy).version if c.model_prob is not None else None,
@@ -357,6 +370,16 @@ class Engine:
                     await self.telegram.enqueue_signal_update(s, row, hit_before)
                 await s.commit()
             else:
+                tr = st.trail
+                if tr and tr.on and stop_move_due(st):
+                    first = tr.sent is None
+                    tr.sent = st.stop_loss
+                    row.trail = tr.as_dict()
+                    await repo.log_event(s, "info", "signal.stop",
+                                         f"{row.strategy} {row.symbol} stop trailed to {st.stop_loss:g}",
+                                         {"signal_id": row.id})
+                    if self.telegram:
+                        await self.telegram.enqueue_stop_update(s, row, first)
                 await s.commit()
 
     async def review_forming(self, close_t: datetime, scores, c_state) -> None:

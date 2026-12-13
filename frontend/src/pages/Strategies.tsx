@@ -57,8 +57,8 @@ export default function Strategies() {
         <p className="mt-2 text-sm leading-relaxed text-muted">
           About 33,000 strategy variants were backtested on Binance candles from 2017 to 2026. Each was tuned on one period and judged on a later
           period it never saw, net of fees. Four survived, all on the 4H chart. A, B and C take a small first target with a wider stop: a high
-          hit rate, where the edge is the margin above the break-even hit rate. D is the opposite: a 1.5 : 1 reward to risk that wins
-          less than half the time and earns from the size of its winners.
+          hit rate, where the edge is the margin above the break-even hit rate. D is the opposite: a 2 ATR stop with a trailing stop that lets
+          winners run, about half its signals win and its winners are bigger than its losers.
         </p>
       </div>
 
@@ -111,7 +111,7 @@ export default function Strategies() {
                     ["Avg win", `+${num(s.benchmark.avg_win_pct)}%`],
                     ["Avg loss", `−${num(s.benchmark.avg_loss_pct)}%`],
                     ...(s.benchmark.reward_risk !== undefined
-                      ? [["Reward : risk", `${num(s.benchmark.reward_risk, 1)} : 1`], ["Max drop @ 0.5%", s.benchmark.max_dd_at_half_pct_risk ? `${num(s.benchmark.max_dd_at_half_pct_risk * 100, 1)}%` : "—"]]
+                      ? [["Avg win : avg loss", `${num(s.benchmark.reward_risk, 2)} : 1`], ["Max drop @ 0.5%", s.benchmark.max_dd_at_half_pct_risk ? `${num(s.benchmark.max_dd_at_half_pct_risk * 100, 1)}%` : "—"]]
                       : []),
                     ...(s.benchmark.tp2_rate !== undefined && s.benchmark.tp3_rate !== undefined
                       ? [["Reached TP2", `${num(s.benchmark.tp2_rate * 100, 1)}%`], ["Reached TP3", `${num(s.benchmark.tp3_rate * 100, 1)}%`]]
@@ -139,12 +139,12 @@ export default function Strategies() {
           <h2 className="text-sm font-semibold">Risk you should expect</h2>
           <ul className="mt-2 space-y-1.5 text-sm text-muted">
             <li>• A, B, C: average win ≈ +1.2%, average loss ≈ −7%: about one stop for every eight signals that reach TP1.</li>
-            <li>• D: average win ≈ +7%, average loss ≈ −4.9%, about 46% winners. Runs of 8+ stops in a row happened about three times a year (worst: 23).</li>
+            <li>• D: average win ≈ +6.7%, average loss ≈ −4.9%, about 51% winners. The worst losing run in testing was 13 in a row.</li>
             <li>• Losing streaks of 8–12 signals and rough stretches (win rate near 57%) occurred in the backtest.</li>
             <li>• At 0.5% risk per signal the backtest drawdown peaked at {b.max_dd_at_half_pct_risk ? `${num(b.max_dd_at_half_pct_risk * 100, 1)}%` : "≈18%"}. At 1% it would have roughly doubled.</li>
-            <li>• A, B, C lose only on signals stopped before TP1: after TP1 the stop sits at entry. D's stop never moves; it is a win at the target or a loss at the stop (or a time exit after 8 days).</li>
+            <li>• A, B, C lose only on signals stopped before TP1: after TP1 the stop sits at entry. D's stop trails: after a 4H close at +1R it moves past the entry, then follows price 2 ATR behind; every move is posted.</li>
             <li>• Spot-exchange fees (0.1% per side) remove most of the edge. Use low-fee perpetual futures at 1×.</li>
-            <li>• A strategy pauses automatically if its last 150 signals fall below an 82% win rate or a 0.75 profit factor (D: 30% and 0.70).</li>
+            <li>• A strategy pauses automatically if its last 150 signals fall below an 82% win rate or a 0.75 profit factor (D: 40% and 0.80).</li>
           </ul>
         </Card>
       </div>

@@ -80,7 +80,7 @@ function Toasts() {
               ? `entry ${price(s.entry_price)} · ${s.targets.length > 1 ? "TP1" : "TP"} ${price(s.take_profit)} · SL ${price(s.stop_loss)}`
               : kind === "target"
                 ? `TP${s.targets_hit} hit at ${price(s.targets[s.targets_hit - 1]?.fill_price ?? s.targets[s.targets_hit - 1]?.price)}${s.breakeven ? " · stop at entry" : ""}`
-                : `${s.exit_reason === "BE" ? `TP${s.targets_hit} · rest at entry` : s.exit_reason === "TP" && s.targets.length > 1 ? "All targets" : s.exit_reason} · net ${pct(s.pnl_net_pct)}`}
+                : `${s.exit_reason === "BE" ? `TP${s.targets_hit} · rest at entry` : s.exit_reason === "TP" && s.targets.length > 1 ? "All targets" : s.exit_reason === "TRAIL" ? "Trailing stop" : s.exit_reason} · net ${pct(s.pnl_net_pct)}`}
           </div>
         </Link>
       ))}

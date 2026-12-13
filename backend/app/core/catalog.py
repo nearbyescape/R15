@@ -99,32 +99,37 @@ MLR = StrategySpec(
 )
 
 MLS = StrategySpec(
-    code="MLS-4H", letter="D", name="ML Swing 1:1.5", kind="model", priority=4,
-    tp_atr=3.0, sl_atr=2.0, max_bars=48,
-    params={"max_per_candle": 5},
-    targets_atr=(3.0,), target_sizes=(1.0,), breakeven=False,
-    basis="LightGBM model · 48 features · 1:1.5 reward to risk · completed 4H candle",
-    summary=("A second LightGBM model, trained for swings: the probability that price travels 3 ATR "
-             "in the trade's favour before it goes 2 ATR against it. Only its top 5% of scores are "
-             "published. It wins less than half the time; its winners are 1.5x its losers."),
-    rules=("score = P(+3 ATR before -2 ATR within 48 candles | 48 features)\n"
-           "signal if score >= model threshold (95th percentile of the last year), best 5 per candle\n"
-           "one target: TP at 3.0 x ATR(14), closes the whole position (1.5R)\n"
-           "SL 2.0 x ATR(14), never moved · time stop 48 candles (8 days)\n"
-           "retrained quarterly on an expanding window"),
-    benchmark={"period": "2022-01 → 2026-12 (walk-forward)", "signals": 1651, "win_rate": 0.466,
-               "breakeven_win_rate": 0.403, "profit_factor": 1.30, "net_pct": 0.76,
-               "avg_win_pct": 7.19, "avg_loss_pct": 4.85, "tp1_rate": 0.412, "reward_risk": 1.5,
-               "cagr_at_half_pct_risk": 0.213, "max_dd_at_half_pct_risk": 0.285},
-    # testing: worst 30-signal win rate 7%, lowest 150-signal profit factor 0.73 and win rate 36%
-    health={"kill_win_rate": 0.30, "kill_profit_factor": 0.70, "watch_win_rate": 0.20,
-            "watch_win_rate_critical": 0.07, "tested_win_rate": 7},
+    code="MLS-4H", letter="D", name="ML Swing", kind="model", priority=4,
+    tp_atr=12.0, sl_atr=2.0, max_bars=48,
+    # c_agree: strategy C's model must score the same direction at least this high (the median C score
+    # of D's candidates in 2022-23); max_same_direction: open D signals in one direction
+    params={"max_per_candle": 5, "c_agree": 0.8628, "max_same_direction": 3,
+            "trail_after_r": 1.0, "trail_lock_r": 0.1, "trail_atr": 2.0},
+    targets_atr=(12.0,), target_sizes=(1.0,), breakeven=False,
+    basis="LightGBM swing model, confirmed by the C model · trailing stop · completed 4H candle",
+    summary=("A second LightGBM model, trained for swings (3 ATR in favour before 2 ATR against), "
+             "taken only when strategy C's model agrees on the direction. The stop is 2 ATR (1R); "
+             "after a 4H close 1R in profit it moves past the entry and then trails 2 ATR behind the "
+             "best 4H close, so winners run. About half the signals win."),
+    rules=("score = P(+3 ATR before -2 ATR within 48 candles | 48 features), top 5%\n"
+           "and the C model's score for the same direction >= 0.863\n"
+           "best 5 per candle · at most 3 open D signals in one direction\n"
+           "SL 2.0 x ATR(14) = 1R · after a 4H close at +1R: stop to entry + 0.1R,\n"
+           "then trailed 2 ATR behind the best 4H close (never moved back)\n"
+           "stretch target 6R · time stop 48 candles (8 days)"),
+    benchmark={"period": "2022-01 → 2026-12 (walk-forward, published hours)", "signals": 568, "win_rate": 0.507,
+               "breakeven_win_rate": 0.423, "profit_factor": 1.41, "net_pct": 0.98,
+               "avg_win_pct": 6.67, "avg_loss_pct": 4.88, "reward_risk": 1.43,
+               "cagr_at_half_pct_risk": 0.145, "max_dd_at_half_pct_risk": 0.114},
+    # testing: worst 30-signal win rate 17%, lowest 150-signal profit factor 0.84 and win rate 44%
+    health={"kill_win_rate": 0.40, "kill_profit_factor": 0.80, "watch_win_rate": 0.27,
+            "watch_win_rate_critical": 0.16, "tested_win_rate": 17},
 )
 
 STRATEGIES: dict[str, StrategySpec] = {s.code: s for s in (RGP, RSR, MLR, MLS)}
 MODEL_STRATEGIES = (MLR, MLS)
 # the published channel (09:00-23:00 IST), all four strategies, 1h paths, 0.5% risk per signal
-BOOK_BENCHMARK = {"period": "2022-01 → 2026-12 · published hours", "signals": 4714, "win_rate": 0.800,
-                  "breakeven_win_rate": 0.746, "profit_factor": 1.36, "net_pct": 0.41,
-                  "avg_win_pct": 1.94, "avg_loss_pct": 5.69, "cagr_at_half_pct_risk": 0.216,
-                  "max_dd_at_half_pct_risk": 0.254}
+BOOK_BENCHMARK = {"period": "2022-01 → 2026-12 · published hours", "signals": 4276, "win_rate": 0.841,
+                  "breakeven_win_rate": 0.784, "profit_factor": 1.46, "net_pct": 0.45,
+                  "avg_win_pct": 1.69, "avg_loss_pct": 6.14, "cagr_at_half_pct_risk": 0.270,
+                  "max_dd_at_half_pct_risk": 0.177}

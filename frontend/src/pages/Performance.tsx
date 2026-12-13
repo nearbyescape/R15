@@ -49,6 +49,7 @@ function OutcomeMix({ k }: { k: Kpis }) {
   const parts = [
     { key: "TP", label: "All targets", color: "bg-long", n: k.by_reason.TP ?? 0 },
     { key: "BE", label: "TP1+, rest at entry", color: "bg-long/50", n: k.by_reason.BE ?? 0 },
+    { key: "TRAIL", label: "Trailing stop", color: "bg-long/70", n: k.by_reason.TRAIL ?? 0 },
     { key: "TIME", label: "Time", color: "bg-warn", n: k.by_reason.TIME ?? 0 },
     { key: "SL", label: "Stop", color: "bg-short", n: k.by_reason.SL ?? 0 },
   ];

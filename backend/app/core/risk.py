@@ -14,8 +14,14 @@ LEVELS = (None, "watch", "critical")
 
 
 def at_risk(sig) -> bool:
-    """An open signal whose stop can still lose money (before TP1, or without the stop-to-entry rule)."""
-    return sig.status == "ACTIVE" and (not (sig.targets_hit or 0) or not sig.breakeven)
+    """An open signal whose stop can still lose money: before TP1 (or without the stop-to-entry rule),
+    and its stop not yet moved past the entry (trailing stop)."""
+    if sig.status != "ACTIVE":
+        return False
+    stop = getattr(sig, "stop_current", None)
+    if stop is not None and sig.side * (stop - sig.entry_price) >= 0:
+        return False
+    return not (sig.targets_hit or 0) or not sig.breakeven
 
 
 @dataclass(frozen=True)

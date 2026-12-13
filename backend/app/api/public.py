@@ -121,7 +121,7 @@ def signal_query(status: str, strategy: str | None, symbol: str | None, side: st
 @router.get("/signals")
 async def list_signals(status: Literal["active", "closed", "all"] = "all", strategy: str | None = None,
                        symbol: str | None = None, side: Literal["long", "short"] | None = None,
-                       outcome: Literal["TP", "SL", "BE", "TIME"] | None = None, origin: Origin = "default",
+                       outcome: Literal["TP", "SL", "BE", "TRAIL", "TIME"] | None = None, origin: Origin = "default",
                        since: datetime | None = None, until: datetime | None = None,
                        limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
                        s: AsyncSession = Depends(get_session)):
@@ -136,7 +136,7 @@ async def list_signals(status: Literal["active", "closed", "all"] = "all", strat
 @router.get("/signals.csv")
 async def export_signals(status: Literal["active", "closed", "all"] = "all", strategy: str | None = None,
                          symbol: str | None = None, side: Literal["long", "short"] | None = None,
-                         outcome: Literal["TP", "SL", "BE", "TIME"] | None = None, origin: Origin = "default",
+                         outcome: Literal["TP", "SL", "BE", "TRAIL", "TIME"] | None = None, origin: Origin = "default",
                          since: datetime | None = None, until: datetime | None = None,
                          s: AsyncSession = Depends(get_session)):
     where = signal_query(status, strategy, symbol, side, outcome, origin, since, until)

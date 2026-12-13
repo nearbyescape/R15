@@ -13,7 +13,7 @@ import pandas as pd
 
 from .catalog import BAR_SECONDS, MLR, MLS, STRATEGIES
 from .evaluate import Candidate, coin_series, select_candidates
-from .lifecycle import Bar, Costs, TradeState, levels, pnl, step, target_prices
+from .lifecycle import Bar, Costs, TradeState, Trail, levels, pnl, step, target_prices
 from .ml import MLModel, model_symbols, universe_features
 
 BAR = pd.Timedelta(seconds=BAR_SECONDS)
@@ -58,7 +58,17 @@ def new_trade(c: Candidate, entry: float, entry_at, multi_target: bool = True) -
     spec = STRATEGIES[c.strategy]
     targets = target_prices(c.side, entry, c.atr, spec.targets_atr)
     return TradeState(c.side, entry, targets[0], sl, entry_at, expires, targets=targets,
-                      sizes=spec.target_sizes, breakeven=spec.breakeven)
+                      sizes=spec.target_sizes, breakeven=spec.breakeven, trail=trail_for(spec, c.side, entry, c.atr))
+
+
+def trail_for(spec, side: int, entry: float, atr: float) -> Trail | None:
+    """The strategy's trailing stop (D), if it has one; R = the stop distance."""
+    p = spec.params
+    if "trail_atr" not in p:
+        return None
+    risk = spec.sl_atr * atr
+    return Trail(dist=p["trail_atr"] * atr, trigger=entry + side * p["trail_after_r"] * risk,
+                 lock=entry + side * p["trail_lock_r"] * risk)
 
 
 def replay(frames: dict[str, pd.DataFrame], symbols: list[str], enabled: set[str],
@@ -70,7 +80,8 @@ def replay(frames: dict[str, pd.DataFrame], symbols: list[str], enabled: set[str
     universe = set(symbols) | model_symbols(model, swing)
     series = {s: coin_series(frames[s], btc, s) for s in universe if s in frames}
     index = {s: pd.Series(np.arange(len(frames[s])), index=frames[s].ts) for s in series}
-    scores = ml_scores_by_time(frames, model, start, end) if (model and MLR.code in enabled) else {}
+    need_c = MLR.code in enabled or (MLS.code in enabled and swing is not None)
+    scores = ml_scores_by_time(frames, model, start, end) if (model and need_c) else {}
     swing_scores = ml_scores_by_time(frames, swing, start, end) if (swing and MLS.code in enabled) else {}
 
     times = sorted({t for s in series for t in frames[s].ts if start <= t <= end})
@@ -96,8 +107,12 @@ def replay(frames: dict[str, pd.DataFrame], symbols: list[str], enabled: set[str
                 done.append(tr)
         # 2) evaluate candle t at its close; fills at the next candle's open
         rows = {s: (series[s], int(index[s][t])) for s in series if t in index[s].index}
+        d_open = {1: 0, -1: 0}
+        for (code, _), tr in open_trades.items():
+            if code == MLS.code:
+                d_open[tr.state.side] += 1
         cands = select_candidates(t, rows, scores.get(t, []), symbols, set(open_trades), enabled, model,
-                                  swing, swing_scores.get(t, []))
+                                  swing, swing_scores.get(t, []), d_open)
         for c in cands:
             j = index[c.symbol].get(t + BAR)
             if j is None:

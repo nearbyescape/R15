@@ -61,12 +61,12 @@ class Settings(BaseSettings):
     # --- risk guard (warnings and member guidance; never changes which signals publish) -----
     max_open_risk_pct: float = 5.0         # member rule: total risk across signals still before TP1
     risk_note_signals: int = 10            # signal post notes high open risk from this many before TP1
-    watch_drawdown_pct: float = 12.0       # admin alert: published book this far below its peak
-    watch_drawdown_critical_pct: float = 25.4  # the worst in 2022-2026 testing (A + B + C + D)
+    watch_drawdown_pct: float = 8.0        # admin alert: published book this far below its peak
+    watch_drawdown_critical_pct: float = 17.7  # the worst in 2022-2026 testing (A + B + C + D)
     watch_win_rate_window: int = 30
     watch_win_rate: float = 0.70           # admin alert: a strategy's last 30 signals below this
     watch_win_rate_critical: float = 0.55  # below the worst 30-signal stretch in testing (57%)
-    watch_same_direction: int = 14         # admin alert: this many before TP1 in one direction
+    watch_same_direction: int = 12         # admin alert: this many at risk in one direction
 
     # --- telegram (BotFather) ---------------------------------------------------------------
     telegram_bot_token: SecretStr | None = None

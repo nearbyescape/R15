@@ -50,7 +50,7 @@ export interface SignalFilters {
   strategy?: string;
   symbol?: string;
   side?: "long" | "short";
-  outcome?: "TP" | "SL" | "BE" | "TIME";
+  outcome?: "TP" | "SL" | "BE" | "TRAIL" | "TIME";
   origin?: string;
   limit?: number;
   offset?: number;

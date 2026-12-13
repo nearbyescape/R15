@@ -9,7 +9,7 @@ import pandas as pd
 from sqlalchemy import desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.lifecycle import TradeState
+from ..core.lifecycle import TradeState, Trail
 from ..db import upsert
 from ..market.base import Kline
 from ..models import Candle, EngineEvent, Signal, StrategyState, SystemState, utcnow
@@ -70,6 +70,17 @@ async def positions_open_at(s: AsyncSession, t: datetime) -> set[tuple[str, str]
     return {(a, b) for a, b in rows.all()}
 
 
+async def directions_open_at(s: AsyncSession, t: datetime, strategy: str) -> dict[int, int]:
+    """Open signals of `strategy` at time t, by direction (1 long, -1 short)."""
+    rows = await s.execute(select(Signal.side).where(
+        Signal.strategy == strategy, Signal.carried_from.is_(None), Signal.entry_at <= t,
+        (Signal.status == "ACTIVE") | (Signal.exit_at > t)))
+    out = {1: 0, -1: 0}
+    for (side,) in rows.all():
+        out[side] = out.get(side, 0) + 1
+    return out
+
+
 # --- signal <-> trade state ----------------------------------------------------------------
 def trade_state(sig: Signal) -> TradeState:
     targets = sig.targets or []
@@ -78,7 +89,8 @@ def trade_state(sig: Signal) -> TradeState:
         sig.expires_at, sig.last_checked_at, sig.mfe or 0.0, sig.mae or 0.0, sig.last_price,
         targets=tuple(p for p, _ in targets), sizes=tuple(z for _, z in targets),
         breakeven=bool(sig.breakeven), initial_stop=sig.stop_loss,
-        fills=[(datetime.fromisoformat(t), px) for t, px in (sig.fills or [])])
+        fills=[(datetime.fromisoformat(t), px) for t, px in (sig.fills or [])],
+        trail=Trail.from_dict(sig.trail))
 
 
 def store_progress(row: Signal, st: TradeState) -> None:
@@ -88,6 +100,8 @@ def store_progress(row: Signal, st: TradeState) -> None:
     row.targets_hit = st.targets_hit
     row.tp1_at = st.fills[0][0] if st.fills else None
     row.stop_current = st.stop_loss
+    if st.trail is not None:
+        row.trail = st.trail.as_dict()  # new dict: JSON columns only save on reassignment
 
 
 async def closed_signals(s: AsyncSession, strategy: str | None = None, published_only: bool = True,

@@ -13,6 +13,11 @@ candle that fills TP1 only its close is known to come after the fill: if that cl
 the entry, the break-even stop was crossed and the rest exits at entry. A trade stopped after TP1
 exits as "BE"; one that fills every target exits as "TP". Without explicit targets a trade has
 one target, `take_profit`, for the whole position.
+
+Trailing stop (strategy D): checked only at 4H candle closes, so every candle resolution gives the
+same stops. Once a 4H close is `trigger` (1R) in profit, the stop locks at `lock` (just past the
+entry); from then on it follows the best 4H close at `dist` (2 ATR), never moving back. A trade
+stopped after the trail started exits as "TRAIL".
 """
 
 from __future__ import annotations
@@ -38,6 +43,27 @@ class Costs:
     exit: float = 0.0008
 
 
+TRAIL_EVERY = 4 * 3600  # trailing updates at 4H candle closes only
+
+
+@dataclass
+class Trail:
+    dist: float                    # price distance from the best 4H close
+    trigger: float                 # 4H close that starts the trail (entry + 1R)
+    lock: float                    # first trailed stop (entry + 0.1R)
+    best: float | None = None      # best 4H close since entry
+    on: bool = False
+    sent: float | None = None      # last stop announced to members (Telegram)
+
+    def as_dict(self) -> dict:
+        return {"dist": self.dist, "trigger": self.trigger, "lock": self.lock, "best": self.best, "on": self.on,
+                "sent": self.sent}
+
+    @classmethod
+    def from_dict(cls, d: dict | None) -> Trail | None:
+        return cls(**d) if d else None
+
+
 @dataclass
 class TradeState:
     side: int
@@ -58,6 +84,7 @@ class TradeState:
     breakeven: bool = False
     initial_stop: float | None = None         # planned stop; R is measured against it
     fills: list[tuple[datetime, float]] = field(default_factory=list)  # (bar close, price) per filled target
+    trail: Trail | None = None
 
     def __post_init__(self) -> None:
         if not self.targets:
@@ -98,7 +125,7 @@ def step(st: TradeState, bar: Bar) -> bool:
     below = (lambda price, level: price <= level) if s == 1 else (lambda price, level: price >= level)
     best, worst = (bar.high, bar.low) if s == 1 else (bar.low, bar.high)
     stop = st.stop_loss  # the stop in force when the bar opened
-    stop_reason = "BE" if st.fills and st.breakeven else "SL"
+    stop_reason = "TRAIL" if st.trail and st.trail.on else "BE" if st.fills and st.breakeven else "SL"
     filled_before = len(st.fills)
     px = reason = None
 
@@ -140,6 +167,15 @@ def step(st: TradeState, bar: Bar) -> bool:
         return True
     if st.breakeven and filled_before == 0 and st.fills:
         st.stop_loss = st.entry_price
+    if st.trail and int(bar.close_time.timestamp()) % TRAIL_EVERY == 0:
+        tr, c = st.trail, bar.close
+        tr.best = c if tr.best is None else (max(tr.best, c) if s == 1 else min(tr.best, c))
+        better = max if s == 1 else min
+        if not tr.on and beyond(c, tr.trigger):
+            tr.on = True
+            st.stop_loss = better(st.stop_loss, tr.lock)
+        if tr.on:
+            st.stop_loss = better(st.stop_loss, tr.best - s * tr.dist)
     return False
 
 

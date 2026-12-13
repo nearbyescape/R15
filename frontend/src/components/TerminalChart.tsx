@@ -141,7 +141,7 @@ export function TerminalChart({ candles, levels, shown, signals, theme }: {
     }
     for (const s of signals) {
       add(s.entry_price, css("accent"), `${s.side} entry`, LineStyle.Dashed, 2);
-      add(s.stop_current ?? s.stop_loss, css("short"), "SL", LineStyle.Solid, 2);
+      add(s.stop_current ?? s.stop_loss, css("short"), s.trail?.on ? "Trail SL" : "SL", LineStyle.Solid, 2);
       s.targets.forEach((t) => add(t.price, css("long", t.hit_at ? 1 : 0.85), `TP${t.n}`, t.hit_at ? LineStyle.Solid : LineStyle.Dotted, 2));
     }
   }, [levels, shown, signals, candles.length > 0, theme]);

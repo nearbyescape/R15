@@ -25,7 +25,7 @@ export default function Signals() {
     strategy: params.get("strategy") || undefined,
     symbol: params.get("symbol") || undefined,
     side: (params.get("side") as "long" | "short") || undefined,
-    outcome: tab === "history" ? ((params.get("outcome") as "TP" | "SL" | "BE" | "TIME") || undefined) : undefined,
+    outcome: tab === "history" ? ((params.get("outcome") as "TP" | "SL" | "BE" | "TRAIL" | "TIME") || undefined) : undefined,
     origin: params.get("origin") || undefined,
     limit: tab === "active" ? 200 : PAGE,
     offset: tab === "active" ? 0 : page * PAGE,

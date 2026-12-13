@@ -43,6 +43,7 @@ def signal_out(s: Signal) -> dict:
         "tp_pct": _pct(tp_pct), "sl_pct": _pct(sl_pct), "reward_risk": round(tp_pct / sl_pct, 3) if sl_pct else None,
         "regime_coin": s.regime_coin, "regime_btc": s.regime_btc,
         "model_prob": s.model_prob, "model_version": s.model_version,
+        "trail": s.trail,
         "exit_reason": s.exit_reason, "exit_price": s.exit_price, "exit_at": s.exit_at,
         "pnl_gross_pct": _pct(s.pnl_gross), "pnl_net_pct": _pct(s.pnl_net), "r_multiple": s.r_multiple,
         "mfe_pct": _pct(s.mfe), "mae_pct": _pct(s.mae),

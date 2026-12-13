@@ -31,6 +31,6 @@ def events(sig) -> list[tuple[str, datetime]]:
     out = [(f"TP{i + 1}", datetime.fromisoformat(t)) for i, (t, _) in enumerate(fills)]
     if not fills and sig.status == "CLOSED" and sig.exit_reason == "TP":
         out.append(("TP1", sig.exit_at))  # single-target signal from before the target ladder
-    if sig.status == "CLOSED" and sig.exit_reason in ("SL", "BE", "TIME"):
+    if sig.status == "CLOSED" and sig.exit_reason in ("SL", "BE", "TRAIL", "TIME"):
         out.append((sig.exit_reason, sig.exit_at))
     return out

@@ -76,7 +76,7 @@ async def backfill_ledger(since: str, until: str | None) -> None:
                 signal_open_at=c.signal_open.to_pydatetime(), entry_at=st.entry_at, expires_at=st.expires_at,
                 entry_price=st.entry_price, take_profit=st.take_profit, stop_loss=st.initial_stop,
                 targets=[[p, z] for p, z in zip(st.targets, st.sizes, strict=True)], breakeven=st.breakeven,
-                atr=c.atr,
+                atr=c.atr, trail=st.trail.as_dict() if st.trail else None,
                 tp_atr=c.tp_atr, sl_atr=c.sl_atr, max_bars=c.max_bars, regime_coin=c.regime_coin,
                 regime_btc=c.regime_btc, model_prob=c.model_prob,
                 model_version=((swing if c.strategy == MLS.code else model).version

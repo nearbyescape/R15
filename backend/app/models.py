@@ -60,6 +60,8 @@ class Signal(Base):
     stop_current: Mapped[float | None] = mapped_column(Double, nullable=True)  # stop in force now
     fills: Mapped[list | None] = mapped_column(JSON, nullable=True)    # [[iso time, price], ...] per target hit
     targets_hit: Mapped[int] = mapped_column(SmallInteger, default=0, server_default=text("0"))
+    # trailing stop (strategy D): {dist, trigger, lock, best, on, sent}; NULL = no trailing
+    trail: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     tp1_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # coin is free from here
     # published signals still before TP1 (stop not yet at entry) when this one was published, itself included
     risk_at_entry: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)

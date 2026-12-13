@@ -108,7 +108,7 @@ def ticker(sig: Signal) -> str:
 def setup(sig: Signal) -> str:
     spec = STRATEGIES[sig.strategy]
     if spec.kind == "model" and spec.single_target:
-        detail = (f"Swing score {sig.model_prob * 100:.0f}% (top 5%)" if sig.model_prob is not None
+        detail = (f"Swing score {sig.model_prob * 100:.0f}% (top 5%) · confirmed by C" if sig.model_prob is not None
                   else "Model ranked")
     elif spec.kind == "model":
         detail = f"Model confidence {sig.model_prob * 100:.0f}%" if sig.model_prob is not None else "Model ranked"
@@ -133,9 +133,14 @@ def new_signal(sig: Signal, style: Style) -> str:
         f"Entry: {price(sig.entry_price)}",
         f"Stop loss: {price(sig.stop_loss)}",
     ]
-    if len(targets) == 1:
+    risk = abs(sig.entry_price - sig.stop_loss)
+    if getattr(sig, "trail", None) and risk > 0:
+        t = sig.trail
+        lines += [f"Stretch target (6R): {price(targets[0][0])}",
+                  f"Trailing stop: after a 4H close at {price(t['trigger'])} (+1R) the stop moves to "
+                  f"{price(t['lock'])}, then trails {price(t['dist'])} behind the best 4H close · we post every move"]
+    elif len(targets) == 1:
         lines.append(f"Take profit: {price(targets[0][0])}")
-        risk = abs(sig.entry_price - sig.stop_loss)
         if risk > 0:
             lines.append(f"Reward : risk = {abs(targets[0][0] - sig.entry_price) / risk:.1f} : 1")
     else:
@@ -159,6 +164,7 @@ def outcome(sig: Signal) -> str:
     """Short outcome of a closed signal: 'TP3', 'TP2, then entry', 'stop loss', 'time exit'."""
     n, total = sig.targets_hit or 0, len(targets_of(sig))
     return {"TP": f"TP{total}" if total > 1 else "target hit", "SL": "stop loss", "BE": f"TP{n}, then entry",
+            "TRAIL": "trailing stop",
             "TIME": "time exit" + (f" after TP{n}" if n else "")}.get(sig.exit_reason or "", "closed")
 
 
@@ -198,6 +204,15 @@ def target_update(sig: Signal, hit_before: int) -> str:
     return "\n".join(lines)
 
 
+def stop_update(sig: Signal, first: bool) -> str:
+    """Reply when a trailing stop moves (strategy D)."""
+    risk = abs(sig.entry_price - sig.stop_loss) / sig.entry_price
+    locked = sig.side * (sig.stop_current / sig.entry_price - 1)
+    head = "🔒 Stop to profit" if first else "📈 Trail stop"
+    return (f"{head} · {ticker(sig)}\nMove stop to {price(sig.stop_current)}"
+            f" · locks {pct(locked)} ({locked / risk:+.1f}R)" if risk > 0 else f"{head} · {ticker(sig)}")
+
+
 def close_signal(sig: Signal, hit_before: int | None = None) -> str:
     """Reply when the signal closes: final target, stop loss, stop at entry or time limit.
     `hit_before` = targets already announced, so targets filled in the same pass are named here."""
@@ -210,6 +225,8 @@ def close_signal(sig: Signal, hit_before: int | None = None) -> str:
         return f"🏆 {hits} hit · {ticker(sig)} · signal complete\n{result}"
     if sig.exit_reason == "SL":
         return f"🛑 SL hit · {ticker(sig)} · {price(sig.exit_price)}\n{result}"
+    if sig.exit_reason == "TRAIL":
+        return f"🔒 Trailing stop hit · {ticker(sig)} · {price(sig.exit_price)}\n{result}"
     if sig.exit_reason == "BE":
         head = (f"{' + '.join(f'TP{i + 1}' for i in new)} hit, then stop at entry" if hit_before is not None
                 and new else f"Stop at entry hit after TP{n}")
@@ -220,7 +237,7 @@ def close_signal(sig: Signal, hit_before: int | None = None) -> str:
 
 # ---------------------------------------------------------------------------------- session
 EVENT_TEXT = {"TP1": "TP1 hit", "TP2": "TP2 hit", "TP3": "TP3 hit", "SL": "SL hit",
-              "BE": "stop at entry hit", "TIME": "time exit"}
+              "BE": "stop at entry hit", "TRAIL": "trailing stop hit", "TIME": "time exit"}
 
 
 def _capped(lines: list[str]) -> list[str]:
@@ -300,13 +317,14 @@ def session_end(now: datetime, style: Style, published: list[Signal], events: li
                 paused: bool = False) -> str:
     s = style.session
     longs = sum(1 for r in published if r.side == 1)
-    counts = {k: sum(1 for kind, _, _ in events if kind == k) for k in ("TP1", "TP2", "TP3", "SL", "BE")}
+    counts = {k: sum(1 for kind, _, _ in events if kind == k) for k in ("TP1", "TP2", "TP3", "SL", "BE", "TRAIL")}
     lines = [
         f"🌙 <b>Session closed · {s.local(now):%a, %d %b %Y}</b>",
         "",
         f"Signals: {len(published)}" + (f" · {longs} LONG · {len(published) - longs} SHORT" if published else ""),
         f"Hits: TP1 ×{counts['TP1']} · TP2 ×{counts['TP2']} · TP3 ×{counts['TP3']} · SL ×{counts['SL']}"
-        + (f" · stop at entry ×{counts['BE']}" if counts["BE"] else ""),
+        + (f" · stop at entry ×{counts['BE']}" if counts["BE"] else "")
+        + (f" · trailing stop ×{counts['TRAIL']}" if counts["TRAIL"] else ""),
     ]
     if not published and not paused:  # a quiet day reads as discipline, not as a dead channel
         lines += ["", QUIET]

@@ -22,7 +22,7 @@ function Row({ k, v, className }: { k: string; v: React.ReactNode; className?: s
   );
 }
 
-const EXIT_LABEL = { TP: "Final target hit", SL: "Stop hit", BE: "Rest closed at entry", TIME: "Time exit" } as const;
+const EXIT_LABEL = { TP: "Final target hit", SL: "Stop hit", BE: "Rest closed at entry", TRAIL: "Trailing stop hit", TIME: "Time exit" } as const;
 
 function Timeline({ s }: { s: Signal }) {
   const multi = s.targets.length > 1;

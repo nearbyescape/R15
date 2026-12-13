@@ -9,7 +9,7 @@ export const STRATEGY_STYLE: Record<string, { chip: string; dot: string; letter:
   "RGP-4H": { chip: "border-sky-400/30 bg-sky-400/10 text-sky-400", dot: "bg-sky-400", letter: "A", short: "Pullback" },
   "RSR-4H": { chip: "border-violet-400/30 bg-violet-400/10 text-violet-400", dot: "bg-violet-400", letter: "B", short: "Sweep" },
   "MLR-4H": { chip: "border-fuchsia-400/30 bg-fuchsia-400/10 text-fuchsia-400", dot: "bg-fuchsia-400", letter: "C", short: "ML-Ranked" },
-  "MLS-4H": { chip: "border-amber-400/30 bg-amber-400/10 text-amber-400", dot: "bg-amber-400", letter: "D", short: "Swing 1:1.5" },
+  "MLS-4H": { chip: "border-amber-400/30 bg-amber-400/10 text-amber-400", dot: "bg-amber-400", letter: "D", short: "Swing" },
 };
 
 export function StrategyChip({ code, full }: { code: string; full?: boolean }) {
@@ -37,10 +37,11 @@ export function OutcomeBadge({ reason, pnl, hits = 0, total = 1 }: { reason: Exi
     TP: total > 1 ? `TP${total}` : "Target",
     BE: `TP${hits} · BE`,
     SL: "Stop",
+    TRAIL: "Trailed",
     TIME: hits ? `TP${hits} · Time` : "Time",
   }[reason];
-  const tone = reason === "SL" ? "short" : reason === "TIME" && (pnl ?? 0) <= 0 ? "warn" : "long";
-  const title = { TP: "every target reached", BE: `TP${hits} reached, rest closed at entry`, SL: "stopped before TP1", TIME: "closed at the time limit" }[reason];
+  const tone = reason === "SL" ? "short" : (reason === "TIME" || reason === "TRAIL") && (pnl ?? 0) <= 0 ? "warn" : "long";
+  const title = { TP: "every target reached", BE: `TP${hits} reached, rest closed at entry`, SL: "stopped before TP1", TRAIL: "closed by the trailing stop", TIME: "closed at the time limit" }[reason];
   return <Badge tone={tone} title={title}>{label}</Badge>;
 }
 
