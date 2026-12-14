@@ -125,12 +125,12 @@ export function Countdown({ target, serverTime }: { target: string; serverTime: 
 }
 
 /** KorouX mark: a K cut by a rising stroke, in the brand orange. */
-/** The sunrise O of the KorouX logo (emblem only). */
+/** The swoosh K of the KorouX logo (icon only). */
 export function Logo({ className }: { className?: string }) {
   return <span role="img" aria-label="KorouX" className={clsx("inline-block text-accent", className)} dangerouslySetInnerHTML={{ __html: EMBLEM_SVG }} />;
 }
 
-/** The full KorouX logo: letters, sunrise O and swoosh. Set its height; the width follows. */
+/** The full KorouX logo. Set its height; the width follows. */
 export function Wordmark({ className }: { className?: string }) {
   return <span role="img" aria-label="KorouX" className={clsx("inline-block text-ink", className)} dangerouslySetInnerHTML={{ __html: WORDMARK_SVG }} />;
 }

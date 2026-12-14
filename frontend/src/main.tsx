@@ -15,6 +15,9 @@ import { ThemeProvider } from "./lib/theme";
 import { useMeta } from "./lib/queries";
 import { useEffect } from "react";
 import Trade from "./pages/Trade";
+import { ErrorBoundary, Loading, removeStaleServiceWorkers, Unavailable } from "./components/Recovery";
+
+void removeStaleServiceWorkers();
 
 const Overview = lazy(() => import("./pages/Overview"));
 
@@ -41,7 +44,8 @@ function Gate({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const meta = useMeta();
   if (meta.error instanceof ApiError && meta.error.status === 401) return <SignInScreen onSignedIn={() => qc.invalidateQueries()} />;
-  if (meta.isPending) return <div className="min-h-screen bg-bg" />;
+  if (meta.isPending) return <Loading />;
+  if (meta.error && !meta.data) return <Unavailable status={meta.error instanceof ApiError ? meta.error.status : undefined} />;
   return <>{children}</>;
 }
 
@@ -70,6 +74,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
+        <ErrorBoundary>
         {join ? <JoinScreen token={join} /> : <Gate>
           <LiveProvider>
             <BrowserRouter>
@@ -92,6 +97,7 @@ createRoot(document.getElementById("root")!).render(
             </BrowserRouter>
           </LiveProvider>
         </Gate>}
+        </ErrorBoundary>
       </ThemeProvider>
     </QueryClientProvider>
   </StrictMode>,
