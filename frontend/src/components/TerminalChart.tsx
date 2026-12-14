@@ -51,7 +51,7 @@ export function TerminalChart({ candles, levels, shown, signals, theme }: {
   const price = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volume = useRef<ISeriesApi<"Histogram"> | null>(null);
   const lines = useRef<IPriceLine[]>([]);
-  const loaded = useRef<{ first: number; count: number } | null>(null);
+  const loaded = useRef<{ first: number; count: number; last: number } | null>(null);
 
   // create the chart once per mount (symbol / timeframe changes remount through the parent's key)
   useEffect(() => {
@@ -101,26 +101,42 @@ export function TerminalChart({ candles, levels, shown, signals, theme }: {
     };
   }, [theme]);
 
+  const candlesIn = candles;
   // candles: the first load sets everything; refreshes only touch the newest candles so a member who
   // dragged back in time stays where they are
   useEffect(() => {
     const p = price.current, v = volume.current;
-    if (!p || !v || !candles.length) return;
+    if (!p || !v || !candlesIn.length) return;
     const bar = (k: Candle) => ({ time: k.t as UTCTimestamp, open: k.o, high: k.h, low: k.l, close: k.c });
     const vol = (k: Candle) => ({ time: k.t as UTCTimestamp, value: k.v, color: k.c >= k.o ? css("long", 0.35) : css("short", 0.35) });
+    // the chart library refuses times out of order or repeated: keep one candle per time, oldest first
+    const byTime = new Map<number, Candle>();
+    for (const k of candlesIn) byTime.set(k.t, k);
+    const candles = [...byTime.values()].sort((a, b) => a.t - b.t);
     const prev = loaded.current;
-    if (!prev || candles[0].t !== prev.first || candles.length < prev.count - 2) {
+    const last = candles[candles.length - 1].t;
+    const full = () => {
       p.applyOptions({ priceFormat: precision(candles[candles.length - 1].c) });
       p.setData(candles.map(bar));
       v.setData(candles.map(vol));
+    };
+    // A refresh may only touch the newest candles when it continues the data already shown: same start,
+    // no fewer candles and not ending earlier. Anything else (another coin or timeframe) reloads it all.
+    if (!prev || candles[0].t !== prev.first || candles.length < prev.count - 2 || last < prev.last) {
+      full();
       if (!prev) chart.current?.timeScale().scrollToRealTime();
     } else {
-      for (const k of candles.slice(-3)) {
-        p.update(bar(k));
-        v.update(vol(k));
+      try {
+        for (const k of candles.slice(-3)) {
+          if (k.t < prev.last) continue;  // already drawn and settled
+          p.update(bar(k));
+          v.update(vol(k));
+        }
+      } catch {
+        full();
       }
     }
-    loaded.current = { first: candles[0].t, count: candles.length };
+    loaded.current = { first: candles[0].t, count: candles.length, last };
   }, [candles, theme]);
 
   // support / resistance and the active signals' levels as price lines

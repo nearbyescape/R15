@@ -68,7 +68,9 @@ export function SignalChart({ candles, signal, theme }: { candles: Candle[]; sig
       wickUpColor: cssColor("long", 0.8), wickDownColor: cssColor("short", 0.8),
       priceFormat: { type: "price", precision: signal.entry_price >= 100 ? 2 : signal.entry_price >= 1 ? 4 : 6, minMove: signal.entry_price >= 100 ? 0.01 : signal.entry_price >= 1 ? 0.0001 : 0.000001 },
     });
-    series.setData(candles.map((k) => ({ time: k.t as UTCTimestamp, open: k.o, high: k.h, low: k.l, close: k.c })));
+    const byTime = new Map<number, Candle>();
+    for (const k of candles) byTime.set(k.t, k);  // one candle per time, oldest first
+    series.setData([...byTime.values()].sort((a, b) => a.t - b.t).map((k) => ({ time: k.t as UTCTimestamp, open: k.o, high: k.h, low: k.l, close: k.c })));
     const line = (price: number, color: string, title: string, style = LineStyle.Solid) =>
       series.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title });
     const multi = signal.targets.length > 1;
