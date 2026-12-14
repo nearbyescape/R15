@@ -361,7 +361,8 @@ def rules(style: Style) -> str:
         f"at {style.risk_pct:g}% each that is {most} signals.",
         "4. Use isolated margin. Sized this way the trade needs no extra leverage, so the stop sits far "
         "from liquidation.",
-        "5. When TP1 fills, move the stop to entry. If the entry window has passed, skip the signal.",
+        "5. Move your stop every time the channel posts a stop move (🔒 / 📈); on a signal with TP1-TP3, "
+        "move it to entry when TP1 fills. If the entry window has passed, skip the signal.",
         "",
         "<i>Results are recorded at the published levels. Not investment advice.</i>",
     ])
@@ -399,10 +400,10 @@ def regime(snapshot: dict) -> str:
 
 def welcome(app_name: str, channel_url: str | None, subscribed: bool, session_text: str = "") -> str:
     lines = [
-        f"<b>{escape(app_name)}</b> · rule-based and ML-ranked crypto signals on the 4H chart.",
+        f"<b>{escape(app_name)}</b> · machine-learning swing signals on the 4H chart.",
         "",
-        "• Three validated strategies: Regime Pullback, Sweep Reversal, ML-Ranked",
-        "• Every signal has three targets (TP1/TP2/TP3) and a stop; every result is published",
+        "• Every signal risks 1R to aim for 1.5R or more, with a trailing stop that lets winners run",
+        "• Every signal has a stop from the start; every result is published",
     ]
     if session_text:
         lines.append(f"• Signals are posted during the session, {escape(session_text)}")

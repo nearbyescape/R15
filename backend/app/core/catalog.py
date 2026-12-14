@@ -117,7 +117,7 @@ MLS = StrategySpec(
            "SL 2.0 x ATR(14) = 1R · after a 4H close at +1R: stop to entry + 0.1R,\n"
            "then trailed 2 ATR behind the best 4H close, in steps of 0.5R (never moved back)\n"
            "stretch target 6R · time stop 48 candles (8 days)"),
-    benchmark={"period": "2022-01 → 2026-12 (walk-forward, published hours)", "signals": 554, "win_rate": 0.511,
+    benchmark={"period": "2022-01 → 2026-10 (walk-forward, published hours)", "signals": 554, "win_rate": 0.511,
                "breakeven_win_rate": 0.427, "profit_factor": 1.40, "net_pct": 0.97,
                "avg_win_pct": 6.58, "avg_loss_pct": 4.89, "reward_risk": 1.38,
                "cagr_at_half_pct_risk": 0.131, "max_dd_at_half_pct_risk": 0.117},
@@ -128,8 +128,9 @@ MLS = StrategySpec(
 
 STRATEGIES: dict[str, StrategySpec] = {s.code: s for s in (RGP, RSR, MLR, MLS)}
 MODEL_STRATEGIES = (MLR, MLS)
-# the published channel (09:00-23:00 IST), all four strategies, 1h paths, 0.5% risk per signal
-BOOK_BENCHMARK = {"period": "2022-01 → 2026-12 · published hours", "signals": 4262, "win_rate": 0.843,
-                  "breakeven_win_rate": 0.786, "profit_factor": 1.46, "net_pct": 0.44,
-                  "avg_win_pct": 1.68, "avg_loss_pct": 6.17, "cagr_at_half_pct_risk": 0.255,
-                  "max_dd_at_half_pct_risk": 0.179}
+# the published channel (09:00-23:00 IST) as shipped: D live, A/B/C in shadow; 1h paths, 0.5% risk.
+# With all four live it was 4262 signals, 84.3% win, PF 1.46, CAGR 25.5%, max fall 17.9%.
+BOOK_BENCHMARK = {"period": "2022-01 → 2026-10 · published hours", "signals": 554, "win_rate": 0.511,
+                  "breakeven_win_rate": 0.427, "profit_factor": 1.40, "net_pct": 0.97,
+                  "avg_win_pct": 6.58, "avg_loss_pct": 4.89, "reward_risk": 1.38,
+                  "cagr_at_half_pct_risk": 0.131, "max_dd_at_half_pct_risk": 0.117}

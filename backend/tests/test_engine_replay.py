@@ -40,7 +40,9 @@ async def test_engine_matches_replay(tmp_path, frames):
     db.configure(f"sqlite+aiosqlite:///{tmp_path}/e2e.db")
     await db.create_all()
     settings = Settings(database_url=f"sqlite+aiosqlite:///{tmp_path}/e2e.db", environment="test",
-                        carry_overnight=True)  # off in production; still exercised here
+                        carry_overnight=True,  # off in production; still exercised here
+                        # all four publish here (production ships A, B, C in shadow) so every one is compared
+                        strategy_modes="RGP-4H=live,RSR-4H=live,MLR-4H=live,MLS-4H=live")
     start = pd.Timestamp("2026-07-01", tz="UTC")
     end = pd.Timestamp("2026-07-25", tz="UTC")  # ~140 candles: the engine takes ~1.5 s per candle
     clock = ManualClock(start.to_pydatetime() + timedelta(seconds=5))

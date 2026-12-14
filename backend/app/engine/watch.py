@@ -25,7 +25,6 @@ from ..telegram import formatting as fmt
 
 log = logging.getLogger(__name__)
 STATE_KEY = "risk_watch"
-TESTED_DRAWDOWN = 17.9  # % — worst fall from a peak of the published book in 2022-2026 testing
 TESTED_WIN_RATE = 57    # % — worst 30-signal win rate of any strategy in testing
 
 
@@ -40,6 +39,7 @@ async def measures(s, settings: Settings, previous: dict) -> dict[str, dict]:
     book = (await s.scalars(select(Signal).where(Signal.status == "CLOSED", Signal.published.is_(True),
                                                  Signal.origin.in_(["live", "demo"])))).all()
     out = {}
+    tested_dd = settings.watch_drawdown_critical_pct  # the worst fall in testing
 
     dd = stats.equity_curve(_rows(book), risk / 100)["points"]
     dd_pct = dd[-1]["drawdown"] * 100 if dd else 0.0
@@ -49,9 +49,9 @@ async def measures(s, settings: Settings, previous: dict) -> dict[str, dict]:
         "label": "Fall from peak", "value": round(dd_pct, 2), "unit": "%", "level": lvl,
         "watch": settings.watch_drawdown_pct, "critical": settings.watch_drawdown_critical_pct,
         "text": (f"Published signals are {dd_pct:.1f}% below their peak (at {risk:g}% risk per signal). "
-                 + (f"That is deeper than anything in 2022-2026 testing ({TESTED_DRAWDOWN}%). "
+                 + (f"That is deeper than anything in 2022-2026 testing ({tested_dd:g}%). "
                     "Consider /pause until you have reviewed." if lvl == "critical" else
-                    f"Watch level {settings.watch_drawdown_pct:g}%; the worst in testing was {TESTED_DRAWDOWN}%.")),
+                    f"Watch level {settings.watch_drawdown_pct:g}%; the worst in testing was {tested_dd:g}%.")),
     }
 
     n = settings.watch_win_rate_window

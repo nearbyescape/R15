@@ -134,7 +134,7 @@ async def test_bot_commands(service):
     msg = lambda text: {"chat": {"id": 42, "type": "private", "username": "u"}, "text": text}  # noqa: E731
     async with db.sessions()() as s:
         start = await svc.handle_message(s, msg("/start"))
-        assert "rule-based" in start and "09:00 AM – 11:00 PM IST" in start
+        assert "swing signals" in start and "1.5R or more" in start and "09:00 AM – 11:00 PM IST" in start
         assert (await s.get(TelegramSubscriber, 42)).active is True
         assert "Unsubscribed" in await svc.handle_message(s, msg("/unsubscribe"))
         assert (await s.get(TelegramSubscriber, 42)).active is False

@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app import db
 from app.config import Settings
+from app.core.catalog import BOOK_BENCHMARK, STRATEGIES
 from app.core.evaluate import Candidate
 from app.core.risk import Exposure, classify, exposure
 from app.engine.runner import Engine
@@ -74,8 +75,10 @@ async def guarded(tmp_path):
     await db.create_all()
     fake = FakeTelegram()
     client = TelegramClient("TOKEN", http=httpx.AsyncClient(transport=httpx.MockTransport(fake.handler)))
+    # the A+B+C+D alert levels: the scenarios below are sized for them
     settings = Settings(telegram_bot_token="TOKEN", telegram_channel_id="@signals", telegram_admin_chat_ids="42",
-                        environment="test")
+                        environment="test", watch_drawdown_pct=8.0, watch_drawdown_critical_pct=17.9,
+                        watch_same_direction=12)
     return settings, TelegramService(settings, FixedClock(NOW), client), fake
 
 
@@ -209,3 +212,13 @@ async def test_rules_are_posted_and_pinned(guarded, monkeypatch):
                                .order_by(TelegramOutbox.id.desc()))).first()
         assert row.status == "sent" and row.error.startswith("posted, not pinned")
         assert "Edit messages of others" in (await alerts(s))[-1]
+
+
+def test_defaults_publish_only_d():
+    """KorouX ships with D live (at least 1:1.5 planned) and A, B, C in shadow; alerts sized for D alone."""
+    st = Settings(environment="test")
+    assert st.modes == {"RGP-4H": "shadow", "RSR-4H": "shadow", "MLR-4H": "shadow", "MLS-4H": "live"}
+    assert (st.watch_drawdown_pct, st.watch_drawdown_critical_pct, st.watch_same_direction) == (6.0, 11.7, 3)
+    assert BOOK_BENCHMARK["signals"] == STRATEGIES["MLS-4H"].benchmark["signals"]
+    assert round(BOOK_BENCHMARK["max_dd_at_half_pct_risk"] * 100, 1) == st.watch_drawdown_critical_pct
+    assert "Move your stop every time the channel posts a stop move" in fmt.rules(STYLE)

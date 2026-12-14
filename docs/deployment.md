@@ -234,7 +234,10 @@ wins about half the time by design, so it has its own limits: paused below a 40%
 0.80 profit factor over 150 signals (its worst 150 in testing: 43% and 0.82).
 
 `STRATEGY_MODES` in `.env` only seeds the initial modes. After the first start, the admin console
-is the source of truth.
+is the source of truth. KorouX ships with **D live and A, B, C in shadow**: only signals planning at
+least 1:1.5 are posted (2022–26: about 2 a week, 51% win, +79% at 0.5% risk, worst fall 11.7%). Shadow
+strategies keep running and keep their priority on a coin, so the posted D signals are exactly the
+tested ones. To post A, B and C again, switch them live and raise the alert levels below to 8% / 17.9% / 12.
 
 **Risk guard.** Nothing in it changes which signals publish or how results are recorded: the
 filters and caps tested for this (a cap on open signals, skipping signals after a violent BTC
@@ -254,10 +257,10 @@ they were tuned on. Instead:
 
   | Measure | Watch | Beyond testing |
   |---|---|---|
-  | Published book below its peak (at 0.5% per signal, A+B+C+D) | 8% (about once a year in 2022–26) | 17.9% (the worst in testing) |
+  | Published book below its peak (at 0.5% per signal, D only) | 6% (4 times in 2022–26) | 11.7% (the worst in testing; A+B+C+D: 8% / 17.9%) |
   | A strategy's last 30 signals (A, B, C) | win rate under 70% (about twice a year) | under 55% (worst stretch 57%) |
   | Strategy D's last 30 signals | win rate under 27% | under 16% (its worst stretch 17%) |
-  | Signals at risk in one direction | 12 (about 4 days a year) | — |
+  | Signals at risk in one direction | 3 (D's cap; 12 with A, B, C live) | — |
 
   The *Risk guard* card in the admin console shows the same measures. Thresholds: `WATCH_*`.
 - **Pause all new signals.** *Admin → Risk guard → Pause all new signals*, or `/pause` from an

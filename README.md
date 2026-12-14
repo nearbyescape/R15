@@ -1,8 +1,12 @@
 # KorouX: private crypto signal terminal
 
 A private, invite-only trading terminal (koroux.chaliyaboy.com) and Telegram bot that publish crypto
-signals from four 4H strategies (two rule-based, two machine-learning), validated out-of-sample on
-2017–2026 Binance data, and track every signal to its result.
+signals validated out-of-sample on 2017–2026 Binance data, and track every signal to its result.
+
+**The channel publishes strategy D only**, so every posted signal plans a reward of at least 1.5× its risk
+(stop 1R, trailing stop, stretch target 6R). A, B and C run in *shadow*: they are tracked on the website
+and in the admin console but not posted, because they trade a small target against a wide stop
+(about 1 : 0.2). Any of them can be switched live from *Admin → Strategies*.
 
 | | Strategy | Out-of-sample (2022 → Oct 2026) |
 |---|---|---|
@@ -12,6 +16,7 @@ signals from four 4H strategies (two rule-based, two machine-learning), validate
 | D | **ML Swing** `MLS-4H`: second LightGBM model (top 5%), confirmed by C's model; stop 2 ATR, then a trailing stop | 554 published · 51.1% · PF 1.40 · avg win +1.38R / loss −1.0R · max fall 11.7% alone |
 | | **Published channel A+B+C (09:00–23:00 IST), live targets and stops** | about 2.1 signals a day · 89.2% win rate · PF 1.48 · +66% at 0.5% risk · max fall 8.5% |
 | | **Published channel A+B+C+D** | about 2.4 signals a day · 84.3% win rate · PF 1.46 · +197% at 0.5% risk · max fall 17.9% |
+| | **Published channel as shipped: D only** | about 2 signals a week · 51.1% win rate · PF 1.40 · +79% at 0.5% risk · max fall 11.7% |
 
 D is the professional-style strategy: a fixed 1R stop, no fixed target. After a 4H close at +1R the stop moves
 just past the entry and then trails 2 ATR behind the best 4H close in steps of 0.5R, each posted to members, so winners run (exits: 47% stop, 36%
@@ -28,7 +33,7 @@ and lows merged within 0.6 × ATR), and every active signal's entry, stop and ta
 invitation link from *Admin → Members & invitations*; each link creates one account and stops working the
 moment that account exists (unused links expire after `INVITE_DAYS`). Disabling a member signs them out at once.
 
-Every A, B and C signal is published with three targets: **TP1 / TP2 / TP3 at 0.5 / 1.0 / 1.5 × ATR**, closing 50 / 30 / 20%
+A, B and C signals (when live) carry three targets: **TP1 / TP2 / TP3 at 0.5 / 1.0 / 1.5 × ATR**, closing 50 / 30 / 20%
 of the position, with the stop moved to entry once TP1 fills. Over 2022–26 that kept the win rate (89.3%) and
 return per signal, while 45% of signals also reached TP2 and 30% TP3
 ([research §4](docs/crypto-signal-strategy-research.md#multiple-targets-tp1--tp2--tp3)).

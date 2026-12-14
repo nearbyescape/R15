@@ -56,16 +56,15 @@ export default function Strategies() {
         <h1 className="text-2xl font-semibold tracking-tight">Strategies & methodology</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
           About 33,000 strategy variants were backtested on Binance candles from 2017 to 2026. Each was tuned on one period and judged on a later
-          period it never saw, net of fees. Four survived, all on the 4H chart. A, B and C take a small first target with a wider stop: a high
-          hit rate, where the edge is the margin above the break-even hit rate. D is the opposite: a 2 ATR stop with a trailing stop that lets
-          winners run, about half its signals win and its winners are bigger than its losers.
+          period it never saw, net of fees. Four survived, all on the 4H chart. The channel publishes D: a 2 ATR stop with a trailing stop that
+          lets winners run, so every signal aims for at least 1.5× its risk; about half its signals win and its winners are bigger than its
+          losers. A, B and C take a small first target with a wider stop (a high hit rate, but about 1 : 0.2 reward to risk), so they run in
+          shadow: tracked here, not posted.
         </p>
       </div>
 
-      <ExitPlan s={meta.strategies[0]} b={meta.strategies[0].benchmark} />
-
       <Card className="card-pad">
-        <div className="label">Combined book · out-of-sample {b.period}</div>
+        <div className="label">Published channel · out-of-sample {b.period}</div>
         <div className="mt-3 grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-6">
           {[
             ["Signals", b.signals.toLocaleString()],
@@ -81,7 +80,7 @@ export default function Strategies() {
       </Card>
 
       <div className="grid gap-6 md:grid-cols-2 2xl:grid-cols-4">
-        {meta.strategies.map((s) => {
+        {[...meta.strategies].sort((x, y) => Number(y.mode === "live") - Number(x.mode === "live")).map((s) => {
           const st = STRATEGY_STYLE[s.code];
           return (
             <Card key={s.code} className="flex flex-col">
@@ -94,7 +93,10 @@ export default function Strategies() {
                       <div className="num text-xs text-faint">{s.code}</div>
                     </div>
                   </div>
-                  <Badge tone={s.kind === "model" ? "accent" : "neutral"}>{s.kind === "model" ? "Machine learning" : "Rule-based"}</Badge>
+                  <div className="flex flex-col items-end gap-1.5">
+                    {s.mode === "live" ? <Badge tone="long">Published</Badge> : s.mode === "shadow" ? <Badge tone="neutral">Shadow · not posted</Badge> : <Badge tone="neutral">Off</Badge>}
+                    <Badge tone={s.kind === "model" ? "accent" : "neutral"}>{s.kind === "model" ? "Machine learning" : "Rule-based"}</Badge>
+                  </div>
                 </div>
                 <p className="mt-4 text-sm leading-relaxed text-muted">{s.summary}</p>
               </div>
@@ -126,6 +128,8 @@ export default function Strategies() {
         })}
       </div>
 
+      <ExitPlan s={meta.strategies.find((x) => x.code === "RGP-4H") ?? meta.strategies[0]} b={(meta.strategies.find((x) => x.code === "RGP-4H") ?? meta.strategies[0]).benchmark} />
+
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="card-pad">
           <h2 className="text-sm font-semibold">Why a market-regime gate</h2>
@@ -138,10 +142,10 @@ export default function Strategies() {
         <Card className="card-pad">
           <h2 className="text-sm font-semibold">Risk you should expect</h2>
           <ul className="mt-2 space-y-1.5 text-sm text-muted">
-            <li>• A, B, C: average win ≈ +1.2%, average loss ≈ −7%: about one stop for every eight signals that reach TP1.</li>
-            <li>• D: average win ≈ +6.7%, average loss ≈ −4.9%, about 51% winners. The worst losing run in testing was 13 in a row.</li>
-            <li>• Losing streaks of 8–12 signals and rough stretches (win rate near 57%) occurred in the backtest.</li>
-            <li>• At 0.5% risk per signal the backtest drawdown peaked at {b.max_dd_at_half_pct_risk ? `${num(b.max_dd_at_half_pct_risk * 100, 1)}%` : "≈18%"}. At 1% it would have roughly doubled.</li>
+            <li>• D (published): average win ≈ +6.6%, average loss ≈ −4.9%, about 51% winners. The worst losing run in testing was 13 in a row, and its worst 30-signal stretch won 17%.</li>
+            <li>• D sends about 2 signals a week, often in bursts, and a trade lasts about 3 days.</li>
+            <li>• A, B, C (shadow): average win ≈ +1.2%, average loss ≈ −7%: about one stop for every eight signals that reach TP1.</li>
+            <li>• At 0.5% risk per signal the backtest drawdown peaked at {b.max_dd_at_half_pct_risk ? `${num(b.max_dd_at_half_pct_risk * 100, 1)}%` : "≈12%"}. At 1% it would have roughly doubled.</li>
             <li>• A, B, C lose only on signals stopped before TP1: after TP1 the stop sits at entry. D's stop trails: after a 4H close at +1R it moves past the entry, then follows price 2 ATR behind; every move is posted.</li>
             <li>• Spot-exchange fees (0.1% per side) remove most of the edge. Use low-fee perpetual futures at 1×.</li>
             <li>• A strategy pauses automatically if its last 150 signals fall below an 82% win rate or a 0.75 profit factor (D: 40% and 0.80).</li>
