@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="o" gradientUnits="userSpaceOnUse" x1="150" y1="150" x2="874" y2="874"><stop offset="0" stop-color="#ff9a4a"/><stop offset="1" stop-color="#e8501a"/></linearGradient>
+    <radialGradient id="d" cx="0.3" cy="0.25" r="0.9"><stop offset="0" stop-color="#1d222c"/><stop offset="1" stop-color="#0b0d11"/></radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#o)"/>
+  
+  <g transform="translate(-3,0)">
+  <clipPath id="box"><rect x="292" y="200" width="520" height="562"/></clipPath>
+  <g fill="#ffffff" stroke="#ffffff" clip-path="url(#box)">
+    <rect x="292" y="262" width="118" height="500" rx="10" stroke="none"/>
+    <line x1="300" y1="688" x2="654" y2="334" stroke-width="112"/>
+    <line x1="455" y1="505" x2="740" y2="820" stroke-width="120"/>
+    <polygon points="752,236 552,236 752,436" stroke="none"/>
+  </g></g>
+</svg>
