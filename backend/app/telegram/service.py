@@ -21,6 +21,7 @@ from ..core.position import events
 from ..core.risk import exposure
 from ..engine.clock import Clock
 from ..models import Signal, TelegramOutbox, TelegramSubscriber, utcnow
+from ..core.catalog import STRATEGIES, live_codes
 from ..services import control, repo
 from . import formatting as fmt
 from .client import TelegramClient, TelegramError
@@ -276,8 +277,9 @@ class TelegramService:
             await set_active(self.settings.telegram_dm_enabled)
             ses, now = self.style.session, self.clock.now()
             hours = f"{ses.label(ses.next_start(now), False)} – {ses.label(ses.next_end(now), False)} {ses.tzname(now)}"
+            live = live_codes(await repo.strategy_states(s), self.settings.modes)
             return fmt.welcome(self.settings.app_name, self.settings.telegram_channel_url,
-                               self.settings.telegram_dm_enabled, hours)
+                               self.settings.telegram_dm_enabled, hours, [c for c in STRATEGIES if c in live])
         if cmd == "/subscribe":
             if not self.settings.telegram_dm_enabled:
                 return "Private delivery is disabled. Follow the channel for signals."

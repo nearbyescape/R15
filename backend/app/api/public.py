@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import __version__
 from ..config import Settings, get_settings
 from ..core import stats
-from ..core.catalog import BAR_SECONDS, BOOK_BENCHMARK, INTERVAL, STRATEGIES
+from ..core.catalog import BAR_SECONDS, INTERVAL, STRATEGIES, book_benchmark, live_codes
 from ..core.session import Session
 from ..db import get_session
 from ..market.base import floor_time
@@ -74,7 +74,7 @@ async def meta(s: AsyncSession = Depends(get_session), settings: Settings = Depe
         "demo": settings.is_replay or bool(hb.get("simulated")),
         "source": hb.get("source", settings.market_data_source),
         "universe": settings.symbols, "interval": INTERVAL, "strategies": strategies,
-        "book_benchmark": BOOK_BENCHMARK,
+        "book_benchmark": book_benchmark(live_codes(states, settings.modes)),
         "model": {"version": hb.get("model"), "threshold": hb.get("model_threshold")} if hb.get("model") else None,
         "telegram": {"enabled": settings.telegram_enabled, "channel_url": settings.telegram_channel_url,
                      "bot_username": tg.get("bot")},
@@ -184,7 +184,8 @@ async def window_start(s: AsyncSession, days: int | None) -> datetime | None:
 
 @router.get("/stats")
 async def get_stats(strategy: str = "ALL", days: int | None = Query(None, ge=1, le=3650),
-                    origin: Origin = "default", s: AsyncSession = Depends(get_session)):
+                    origin: Origin = "default", s: AsyncSession = Depends(get_session),
+                    settings: Settings = Depends(get_settings)):
     since = await window_start(s, days)
     rows = await closed_rows(s, None, origin, since)
     first = rows[0]["entry_at"] if rows else None
@@ -200,7 +201,8 @@ async def get_stats(strategy: str = "ALL", days: int | None = Query(None, ge=1, 
         "open_signals": open_count,
         "kpis": kpis_out(stats.kpis(sel, span)),
         "by_strategy": {code: kpis_out(stats.kpis(pick(code), span)) for code in STRATEGIES},
-        "benchmark": BOOK_BENCHMARK if strategy.upper() == "ALL" else STRATEGIES[strategy.upper()].benchmark,
+        "benchmark": (book_benchmark(live_codes(await repo.strategy_states(s), settings.modes))
+                      if strategy.upper() == "ALL" else STRATEGIES[strategy.upper()].benchmark),
     }
 
 

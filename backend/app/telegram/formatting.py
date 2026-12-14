@@ -398,13 +398,26 @@ def regime(snapshot: dict) -> str:
     return "\n".join(out)
 
 
-def welcome(app_name: str, channel_url: str | None, subscribed: bool, session_text: str = "") -> str:
-    lines = [
-        f"<b>{escape(app_name)}</b> · machine-learning swing signals on the 4H chart.",
-        "",
-        "• Every signal risks 1R to aim for 1.5R or more, with a trailing stop that lets winners run",
-        "• Every signal has a stop from the start; every result is published",
-    ]
+def welcome(app_name: str, channel_url: str | None, subscribed: bool, session_text: str = "",
+            live: list[str] | None = None) -> str:
+    """/start reply; describes the strategies that publish now (`live` codes, default: as shipped)."""
+    specs = [STRATEGIES[c] for c in STRATEGIES if c in (live if live is not None else ["MLS-4H"])]
+    ladder = [sp for sp in specs if not sp.single_target]
+    swing = [sp for sp in specs if sp.single_target]
+    if specs and not ladder:
+        lines = [f"<b>{escape(app_name)}</b> · machine-learning swing signals on the 4H chart.", "",
+                 "• Every signal risks 1R to aim for 1.5R or more, with a trailing stop that lets winners run"]
+    else:
+        names = ", ".join(f"{sp.name} ({sp.letter})" for sp in specs) or "none right now"
+        lines = [f"<b>{escape(app_name)}</b> · validated crypto signals on the 4H chart.", "",
+                 f"• Strategies publishing: {escape(names)}"]
+        if ladder:
+            lines.append(f"• {'/'.join(sp.letter for sp in ladder)}: three targets (TP1/TP2/TP3) and a wide stop; "
+                         "move the stop to entry when TP1 fills")
+        if swing:
+            lines.append(f"• {'/'.join(sp.letter for sp in swing)}: risks 1R to aim for 1.5R or more, with a "
+                         "trailing stop; move your stop each time the channel posts it")
+    lines.append("• Every signal has a stop from the start; every result is published")
     if session_text:
         lines.append(f"• Signals are posted during the session, {escape(session_text)}")
     lines += ["", "You'll receive new signals and their results here." if subscribed

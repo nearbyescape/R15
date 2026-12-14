@@ -50,28 +50,39 @@ export default function Strategies() {
   const { data: meta } = useMeta();
   if (!meta) return <Skeleton className="h-96" />;
   const b = meta.book_benchmark;
+  const live = meta.strategies.filter((s) => s.mode === "live");
+  const shadow = meta.strategies.filter((s) => s.mode !== "live");
+  const letters = (xs: StrategyMeta[]) => xs.map((s) => s.letter).join(", ").replace(/, ([^,]*)$/, " and $1");
+  const ladderLive = live.filter((s) => s.targets_atr.length > 1);
+  const swingLive = live.filter((s) => s.targets_atr.length === 1);
+  const abcModes = ["RGP-4H", "RSR-4H", "MLR-4H"].map((c) => meta.strategies.find((s) => s.code === c)?.mode === "live");
+  const abcMode = abcModes.every(Boolean) ? "published" : abcModes.some(Boolean) ? "some published" : "shadow";
+  const modeOf = (code: string) => meta.strategies.find((s) => s.code === code)?.mode === "live" ? "published" : "shadow";
   return (
     <div className="space-y-8">
       <div className="max-w-3xl">
         <h1 className="text-2xl font-semibold tracking-tight">Strategies & methodology</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
           About 33,000 strategy variants were backtested on Binance candles from 2017 to 2026. Each was tuned on one period and judged on a later
-          period it never saw, net of fees. Four survived, all on the 4H chart. The channel publishes D: a 2 ATR stop with a trailing stop that
-          lets winners run, so every signal aims for at least 1.5× its risk; about half its signals win and its winners are bigger than its
-          losers. A, B and C take a small first target with a wider stop (a high hit rate, but about 1 : 0.2 reward to risk), so they run in
-          shadow: tracked here, not posted.
+          period it never saw, net of fees. Four survived, all on the 4H chart.{" "}
+          {live.length === 0 ? "No strategy is publishing right now." : `The channel publishes ${letters(live)}.`}
+          {ladderLive.length > 0 && ` ${letters(ladderLive)} ${ladderLive.length > 1 ? "take" : "takes"} a small first target with a wider stop: a high hit rate (about 1 : 0.2 reward to risk), where the edge is the margin above the break-even hit rate.`}
+          {swingLive.length > 0 && ` ${letters(swingLive)} ${ladderLive.length > 0 ? "is the opposite: a" : "uses a"} 2 ATR stop with a trailing stop that lets winners run, so every signal aims for at least 1.5× its risk; about half its signals win and its winners are bigger than its losers.`}
+          {shadow.length > 0 && ` ${letters(shadow)} ${shadow.length > 1 ? "run" : "runs"} in shadow: tracked here, not posted.`}
         </p>
       </div>
 
       <Card className="card-pad">
-        <div className="label">Published channel · out-of-sample {b.period}</div>
-        <div className="mt-3 grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="label">Published channel{live.length ? ` (${letters(live)})` : ""} · out-of-sample {b.period}</div>
+        <div className="mt-3 grid grid-cols-2 gap-6 sm:grid-cols-4 lg:grid-cols-8">
           {[
             ["Signals", b.signals.toLocaleString()],
             ["Win rate", `${num(b.win_rate * 100, 1)}%`],
             ["Break-even", `${num(b.breakeven_win_rate * 100, 1)}%`],
             ["Profit factor", num(b.profit_factor)],
             ["Net / signal", `+${num(b.net_pct)}%`],
+            ["Signals / day", b.signals_per_day !== undefined ? num(b.signals_per_day, 1) : "—"],
+            ["Avg win : avg loss", b.reward_risk === undefined ? "—" : b.reward_risk >= 1 ? `${num(b.reward_risk, 2)} : 1` : `1 : ${num(1 / b.reward_risk, 1)}`],
             ["CAGR @ 0.5% risk", b.cagr_at_half_pct_risk ? `+${num(b.cagr_at_half_pct_risk * 100, 1)}%` : "—"],
           ].map(([k, v]) => (
             <div key={k}><div className="label">{k}</div><div className="num mt-1.5 text-xl font-semibold">{v}</div></div>
@@ -142,9 +153,9 @@ export default function Strategies() {
         <Card className="card-pad">
           <h2 className="text-sm font-semibold">Risk you should expect</h2>
           <ul className="mt-2 space-y-1.5 text-sm text-muted">
-            <li>• D (published): average win ≈ +6.6%, average loss ≈ −4.9%, about 51% winners. The worst losing run in testing was 13 in a row, and its worst 30-signal stretch won 17%.</li>
+            <li>• D ({modeOf("MLS-4H")}): average win ≈ +6.6%, average loss ≈ −4.9%, about 51% winners. The worst losing run in testing was 13 in a row, and its worst 30-signal stretch won 17%.</li>
             <li>• D sends about 2 signals a week, often in bursts, and a trade lasts about 3 days.</li>
-            <li>• A, B, C (shadow): average win ≈ +1.2%, average loss ≈ −7%: about one stop for every eight signals that reach TP1.</li>
+            <li>• A, B, C ({abcMode}): average win ≈ +1.2%, average loss ≈ −7%: about one stop for every eight signals that reach TP1.</li>
             <li>• At 0.5% risk per signal the backtest drawdown peaked at {b.max_dd_at_half_pct_risk ? `${num(b.max_dd_at_half_pct_risk * 100, 1)}%` : "≈12%"}. At 1% it would have roughly doubled.</li>
             <li>• A, B, C lose only on signals stopped before TP1: after TP1 the stop sits at entry. D's stop trails: after a 4H close at +1R it moves past the entry, then follows price 2 ATR behind; every move is posted.</li>
             <li>• Spot-exchange fees (0.1% per side) remove most of the edge. Use low-fee perpetual futures at 1×.</li>

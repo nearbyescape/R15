@@ -128,9 +128,47 @@ MLS = StrategySpec(
 
 STRATEGIES: dict[str, StrategySpec] = {s.code: s for s in (RGP, RSR, MLR, MLS)}
 MODEL_STRATEGIES = (MLR, MLS)
-# the published channel (09:00-23:00 IST) as shipped: D live, A/B/C in shadow; 1h paths, 0.5% risk.
-# With all four live it was 4262 signals, 84.3% win, PF 1.46, CAGR 25.5%, max fall 17.9%.
-BOOK_BENCHMARK = {"period": "2022-01 → 2026-10 · published hours", "signals": 554, "win_rate": 0.511,
-                  "breakeven_win_rate": 0.427, "profit_factor": 1.40, "net_pct": 0.97,
-                  "avg_win_pct": 6.58, "avg_loss_pct": 4.89, "reward_risk": 1.38,
-                  "cagr_at_half_pct_risk": 0.131, "max_dd_at_half_pct_risk": 0.117}
+# The published channel (09:00-23:00 IST) for every set of live strategies: 2022-01 → 2026-10, 1h paths,
+# 0.5% risk per signal, the other strategies running unpublished (shadow keeps their priority on a coin).
+# reward_risk = average win ÷ average loss in R.
+BOOK_PERIOD = "2022-01 → 2026-10 · published hours"
+_BOOK_FIELDS = ("signals", "win_rate", "breakeven_win_rate", "profit_factor", "net_pct", "avg_win_pct",
+                "avg_loss_pct", "reward_risk", "signals_per_day", "cagr_at_half_pct_risk", "max_dd_at_half_pct_risk")
+_BOOK_ROWS = {  # live letters: the fields above
+    "A": (1172, 0.897, 0.88, 1.18, 0.15, 1.08, 7.99, 0.12, 0.67, 0.002, 0.09),
+    "B": (566, 0.873, 0.835, 1.36, 0.26, 1.12, 5.68, 0.16, 0.32, 0.006, 0.067),
+    "C": (1970, 0.895, 0.832, 1.72, 0.52, 1.4, 6.94, 0.18, 1.13, 0.103, 0.066),
+    "D": (554, 0.511, 0.427, 1.4, 0.97, 6.58, 4.89, 1.38, 0.32, 0.129, 0.117),
+    "AB": (1738, 0.889, 0.867, 1.23, 0.18, 1.1, 7.13, 0.13, 0.99, 0.008, 0.136),
+    "AC": (3142, 0.896, 0.851, 1.5, 0.38, 1.28, 7.33, 0.15, 1.79, 0.105, 0.065),
+    "AD": (1726, 0.773, 0.722, 1.31, 0.41, 2.25, 5.85, 0.39, 0.99, 0.131, 0.149),
+    "BC": (2536, 0.89, 0.832, 1.64, 0.46, 1.34, 6.61, 0.17, 1.45, 0.109, 0.073),
+    "BD": (1120, 0.694, 0.619, 1.39, 0.61, 3.11, 5.06, 0.6, 0.64, 0.136, 0.162),
+    "CD": (2524, 0.811, 0.732, 1.57, 0.62, 2.12, 5.78, 0.34, 1.44, 0.245, 0.102),
+    "ABC": (3708, 0.892, 0.848, 1.48, 0.36, 1.26, 7.03, 0.15, 2.12, 0.111, 0.085),
+    "ABD": (2292, 0.798, 0.75, 1.32, 0.37, 1.95, 5.82, 0.33, 1.31, 0.138, 0.193),
+    "ACD": (3696, 0.838, 0.779, 1.47, 0.47, 1.77, 6.23, 0.27, 2.11, 0.248, 0.135),
+    "BCD": (3090, 0.822, 0.75, 1.54, 0.55, 1.92, 5.76, 0.31, 1.76, 0.252, 0.148),
+    "ABCD": (4262, 0.843, 0.786, 1.46, 0.44, 1.68, 6.17, 0.25, 2.43, 0.255, 0.179),
+}
+_BOOKS: dict[frozenset, dict] = {
+    frozenset(c for c in STRATEGIES if STRATEGIES[c].letter in k): dict(zip(_BOOK_FIELDS, v, strict=True))
+    for k, v in _BOOK_ROWS.items()
+}
+
+
+def live_codes(states: dict, defaults: dict[str, str] | None = None) -> set[str]:
+    """Strategies set to publish (mode live) in the admin console; a kill-switch pause is temporary.
+    Before the engine has stored any modes, `defaults` (STRATEGY_MODES) decide."""
+    if not states and defaults:
+        return {code for code, mode in defaults.items() if mode == "live" and code in STRATEGIES}
+    return {code for code, st in states.items() if getattr(st, "mode", None) == "live"}
+
+
+def book_benchmark(live) -> dict:
+    """Backtest of the published channel for the strategies in `live` (all four when none is live)."""
+    key = frozenset(c for c in live if c in STRATEGIES) or frozenset(STRATEGIES)
+    return {"period": BOOK_PERIOD, "strategies": [c for c in STRATEGIES if c in key], **_BOOKS[key]}
+
+
+BOOK_BENCHMARK = book_benchmark({MLS.code})  # as shipped: D live, A, B, C in shadow
