@@ -1,4 +1,54 @@
-// KorouX logo, redrawn as vector from the brand artwork: O-R-O-U-X from Russo One (SIL Open Font
-// License), widened; the swoosh K and the X tail drawn by hand. currentColor follows the theme.
-export const WORDMARK_SVG = "<svg style=\"height:100%;width:auto;display:block\" aria-hidden=\"true\" focusable=\"false\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"230 150 1676 375\"> <g fill=\"currentColor\"><path d=\"M250,215 H312 V318 H250 Z M312,262 L432,215 H526 L372,338 L346,356 L312,340 Z M250,495 C260,420 296,354 350,326 L398,318 C366,342 338,374 326,412 C317,440 313,468 315,495 Z M366,396 C410,382 452,398 504,432 C600,476 750,488 900,484 C1050,479 1180,462 1290,444 C1180,470 1040,496 880,504 C700,511 560,496 470,456 C430,436 400,410 366,396 Z\"/><path d=\"M671.4 368L671.4 272Q671.4 254 650.1 254L650.1 254L590.0 254Q568.7 254 568.7 272L568.7 272L568.7 368Q568.7 386 590.0 386L590.0 386L650.1 386Q671.4 386 671.4 368L671.4 368ZM735.1 272L735.1 368Q735.1 399.5 718.3 413.8Q701.5 428 664.3 428L664.3 428L575.8 428Q538.6 428 521.8 413.8Q505.0 399.5 505.0 368L505.0 368L505.0 272Q505.0 240.5 521.8 226.3Q538.6 212 575.8 212L575.8 212L664.3 212Q701.5 212 718.3 226.3Q735.1 240.5 735.1 272L735.1 272Z M761.1 425L761.1 215L909.8 215Q947.0 215 963.8 229.3Q980.6 243.5 980.6 275L980.6 275L980.6 302Q980.6 326.9 970.8 340.7Q961.1 354.5 939.9 359L939.9 359L984.1 425L915.1 425L874.4 362L824.8 362L824.8 425L761.1 425ZM916.9 302L916.9 275Q916.9 257 895.6 257L895.6 257L824.8 257L824.8 320L895.6 320Q916.9 320 916.9 302L916.9 302Z M1176.5 368L1176.5 272Q1176.5 254 1155.3 254L1155.3 254L1095.1 254Q1073.8 254 1073.8 272L1073.8 272L1073.8 368Q1073.8 386 1095.1 386L1095.1 386L1155.3 386Q1176.5 386 1176.5 368L1176.5 368ZM1240.2 272L1240.2 368Q1240.2 399.5 1223.4 413.8Q1206.6 428 1169.4 428L1169.4 428L1080.9 428Q1043.8 428 1026.9 413.8Q1010.1 399.5 1010.1 368L1010.1 368L1010.1 272Q1010.1 240.5 1026.9 226.3Q1043.8 212 1080.9 212L1080.9 212L1169.4 212Q1206.6 212 1223.4 226.3Q1240.2 240.5 1240.2 272L1240.2 272Z M1425.5 368L1425.5 215L1489.2 215L1489.2 368Q1489.2 399.5 1472.4 413.8Q1455.6 428 1418.4 428L1418.4 428L1337.0 428Q1299.8 428 1283.0 413.8Q1266.2 399.5 1266.2 368L1266.2 368L1266.2 215L1329.9 215L1329.9 368Q1329.9 386 1351.2 386L1351.2 386L1404.3 386Q1425.5 386 1425.5 368L1425.5 368Z M1635.6 281L1683.4 215L1754.2 215L1674.5 320L1756.0 425L1685.2 425L1635.6 359L1586.0 425L1515.2 425L1596.7 320L1517.0 215L1587.5 215L1635.6 281Z\"/><path d=\"M1683.3600000000001,215 C1735.96,211 1795.96,189 1877.96,173 C1811.96,193 1775.96,217 1734.96,240 Z\"/></g> </svg>";
-export const EMBLEM_SVG = "<svg style=\"height:100%;width:auto;display:block\" aria-hidden=\"true\" focusable=\"false\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"190 175 380 380\"><path fill=\"currentColor\" d=\"M250,215 H312 V318 H250 Z M312,262 L432,215 H526 L372,338 L346,356 L312,340 Z M250,495 C260,420 296,354 350,326 L398,318 C366,342 338,374 326,412 C317,440 313,468 315,495 Z M366,396 C410,382 452,398 504,432 C520,442 534,450 548,456 C530,462 500,464 470,456 C430,436 400,410 366,396 Z\"/></svg>";
+// The KorouX logo is the brand image itself: frontend/public/koroux-logo.(png|jpg|jpeg|webp), dark
+// artwork on a light background. It is loaded once, trimmed to the artwork, and its background made
+// transparent, so it can be shown black on the light theme and white (inverted) on the dark one.
+const FILES = ["/koroux-logo.png", "/koroux-logo.jpg", "/koroux-logo.jpeg", "/koroux-logo.webp"];
+
+function load(src: string): Promise<HTMLImageElement> {
+  return new Promise((ok, fail) => {
+    const img = new Image();
+    img.onload = () => (img.naturalWidth > 0 ? ok(img) : fail(new Error("empty")));
+    img.onerror = () => fail(new Error("missing"));
+    img.src = src;
+  });
+}
+
+/** Trim to the dark artwork and turn the light background transparent (anti-aliased edges kept). */
+function prepare(img: HTMLImageElement): string {
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  g.drawImage(img, 0, 0);
+  const px = g.getImageData(0, 0, w, h), d = px.data;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const ink = Math.max(0, Math.min(1, (235 - lum) / 175)) * (d[i + 3] / 255); // 0 = background, 1 = artwork
+      d[i] = d[i + 1] = d[i + 2] = 0;
+      d[i + 3] = Math.round(ink * 255);
+      if (ink > 0.2) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+  }
+  if (x1 < 0) throw new Error("no artwork");
+  g.putImageData(px, 0, 0);
+  const pad = Math.round((y1 - y0) * 0.04);
+  x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+  const out = document.createElement("canvas");
+  out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+  out.getContext("2d")!.drawImage(c, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+  return out.toDataURL("image/png");
+}
+
+let cached: Promise<string | null> | null = null;
+/** Data URL of the prepared logo, or null when no logo file is installed. */
+export function logoImage(): Promise<string | null> {
+  cached ??= (async () => {
+    for (const f of FILES) {
+      try { return prepare(await load(f)); } catch { /* try the next name */ }
+    }
+    return null;
+  })();
+  return cached;
+}

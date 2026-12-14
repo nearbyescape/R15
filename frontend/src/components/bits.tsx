@@ -3,7 +3,7 @@ import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ExitReason, Side } from "@/lib/types";
 import { Badge } from "./ui";
-import { EMBLEM_SVG, WORDMARK_SVG } from "./brand";
+import { logoImage } from "./brand";
 import { clock, pct } from "@/lib/format";
 
 export const STRATEGY_STYLE: Record<string, { chip: string; dot: string; letter: string; short: string }> = {
@@ -125,12 +125,15 @@ export function Countdown({ target, serverTime }: { target: string; serverTime: 
 }
 
 /** KorouX mark: a K cut by a rising stroke, in the brand orange. */
-/** The swoosh K of the KorouX logo (icon only). */
-export function Logo({ className }: { className?: string }) {
-  return <span role="img" aria-label="KorouX" className={clsx("inline-block text-accent", className)} dangerouslySetInnerHTML={{ __html: EMBLEM_SVG }} />;
-}
-
-/** The full KorouX logo. Set its height; the width follows. */
+/** The KorouX logo, exactly as supplied (public/koroux-logo.*). Set its height; the width follows.
+ *  Black artwork on the light theme, white on the dark theme; the name in text until it loads. */
 export function Wordmark({ className }: { className?: string }) {
-  return <span role="img" aria-label="KorouX" className={clsx("inline-block text-ink", className)} dangerouslySetInnerHTML={{ __html: WORDMARK_SVG }} />;
+  const [src, setSrc] = useState<string | null | undefined>(undefined);
+  useEffect(() => { let live = true; void logoImage().then((u) => live && setSrc(u)); return () => { live = false; }; }, []);
+  if (src) return <img src={src} alt="KorouX" className={clsx("kx-logo block w-auto select-none", className)} draggable={false} />;
+  return (
+    <span className={clsx("inline-flex items-center", className)} aria-label="KorouX">
+      <span className={clsx("text-[1.25em] font-bold tracking-tight text-ink", src === undefined && "opacity-0")}>KorouX</span>
+    </span>
+  );
 }

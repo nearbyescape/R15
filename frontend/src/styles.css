@@ -59,3 +59,6 @@
   .tf-on { @apply bg-raised text-accent; }
   .panel { @apply border-line bg-surface; }
 }
+
+/* The KorouX logo file is dark artwork; show it white on the dark theme. */
+[data-theme="dark"] .kx-logo { filter: invert(1); }
