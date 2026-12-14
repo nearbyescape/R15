@@ -51,7 +51,8 @@ export default function Strategies() {
   if (!meta) return <Skeleton className="h-96" />;
   const b = meta.book_benchmark;
   const live = meta.strategies.filter((s) => s.mode === "live");
-  const shadow = meta.strategies.filter((s) => s.mode !== "live");
+  const shadow = meta.strategies.filter((s) => s.mode === "shadow");
+  const known = meta.strategies.some((s) => s.mode !== null);
   const letters = (xs: StrategyMeta[]) => xs.map((s) => s.letter).join(", ").replace(/, ([^,]*)$/, " and $1");
   const ladderLive = live.filter((s) => s.targets_atr.length > 1);
   const swingLive = live.filter((s) => s.targets_atr.length === 1);
@@ -65,7 +66,7 @@ export default function Strategies() {
         <p className="mt-2 text-sm leading-relaxed text-muted">
           About 33,000 strategy variants were backtested on Binance candles from 2017 to 2026. Each was tuned on one period and judged on a later
           period it never saw, net of fees. Four survived, all on the 4H chart.{" "}
-          {live.length === 0 ? "No strategy is publishing right now." : `The channel publishes ${letters(live)}.`}
+          {live.length > 0 ? `The channel publishes ${letters(live)}.` : known ? "No strategy is publishing right now." : ""}
           {ladderLive.length > 0 && ` ${letters(ladderLive)} ${ladderLive.length > 1 ? "take" : "takes"} a small first target with a wider stop: a high hit rate (about 1 : 0.2 reward to risk), where the edge is the margin above the break-even hit rate.`}
           {swingLive.length > 0 && ` ${letters(swingLive)} ${ladderLive.length > 0 ? "is the opposite: a" : "uses a"} 2 ATR stop with a trailing stop that lets winners run, so every signal aims for at least 1.5× its risk; about half its signals win and its winners are bigger than its losers.`}
           {shadow.length > 0 && ` ${letters(shadow)} ${shadow.length > 1 ? "run" : "runs"} in shadow: tracked here, not posted.`}

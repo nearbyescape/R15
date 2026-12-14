@@ -8,7 +8,7 @@ import { useMe, useMeta } from "@/lib/queries";
 import { useTheme } from "@/lib/theme";
 import { useLive } from "@/lib/live";
 import { pair, pct, price, setTimeZone, stamp, tz } from "@/lib/format";
-import { Countdown, Logo, Wordmark } from "./bits";
+import { Countdown, Wordmark } from "./bits";
 import { Dot } from "./ui";
 
 const NAV = [
@@ -117,8 +117,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-40 border-b border-line bg-surface">
         <div className="flex h-12 items-center gap-3 px-3 sm:px-4">
           <Link to="/" className="flex items-center gap-2" onClick={() => setOpen(false)}>
-            <Logo className="h-7 w-7" />
-            <Wordmark className="text-[15px]" />
+            <Wordmark className="h-[30px]" />
           </Link>
           <nav className="ml-3 hidden items-center gap-0.5 md:flex">
             {nav.map((n) => (

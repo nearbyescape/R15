@@ -3,7 +3,7 @@ import { RotateCw } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError } from "@/lib/api";
 import { stamp } from "@/lib/format";
-import { Logo, Wordmark } from "./bits";
+import { Wordmark } from "./bits";
 
 /** The arithmetic security question (a new one on load, after every failed attempt and on request:
  *  each question works once). */
@@ -67,8 +67,7 @@ function AuthShell({ title, sub, children }: { title: string; sub: ReactNode; ch
       </svg>
       <div className="relative w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center gap-3">
-          <Logo className="h-12 w-12" />
-          <Wordmark className="text-2xl" />
+          <Wordmark className="h-16" />
         </div>
         <div className="card p-6">
           <h1 className="font-semibold">{title}</h1>

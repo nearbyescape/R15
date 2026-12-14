@@ -3,6 +3,7 @@ import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ExitReason, Side } from "@/lib/types";
 import { Badge } from "./ui";
+import { EMBLEM_SVG, WORDMARK_SVG } from "./brand";
 import { clock, pct } from "@/lib/format";
 
 export const STRATEGY_STYLE: Record<string, { chip: string; dot: string; letter: string; short: string }> = {
@@ -124,28 +125,12 @@ export function Countdown({ target, serverTime }: { target: string; serverTime: 
 }
 
 /** KorouX mark: a K cut by a rising stroke, in the brand orange. */
+/** The sunrise O of the KorouX logo (emblem only). */
 export function Logo({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 32 32" className={className} aria-hidden>
-      <defs>
-        <linearGradient id="kx-g" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#ff9a3c" />
-          <stop offset="1" stopColor="#ff5a1f" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="7" fill="url(#kx-g)" />
-      <path d="M10 7.5v17" stroke="#0b0d11" strokeWidth="3.4" strokeLinecap="round" />
-      <path d="M22.5 7.5 13 16.2l9.5 8.3" fill="none" stroke="#0b0d11" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M17.5 20.5 25 12.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" opacity="0.9" />
-    </svg>
-  );
+  return <span role="img" aria-label="KorouX" className={clsx("inline-block text-accent", className)} dangerouslySetInnerHTML={{ __html: EMBLEM_SVG }} />;
 }
 
-/** "KorouX" wordmark next to the mark. */
+/** The full KorouX logo: letters, sunrise O and swoosh. Set its height; the width follows. */
 export function Wordmark({ className }: { className?: string }) {
-  return (
-    <span className={className}>
-      <span className="font-semibold tracking-tight">Korou</span><span className="font-bold text-accent">X</span>
-    </span>
-  );
+  return <span role="img" aria-label="KorouX" className={clsx("inline-block text-ink", className)} dangerouslySetInnerHTML={{ __html: WORDMARK_SVG }} />;
 }
